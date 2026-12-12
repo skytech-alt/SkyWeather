@@ -122,7 +122,7 @@ async function pushSwAlert(title, body) {
       body: body,
       icon: '/icon-192.png',
       badge: '/icon-192.png',
-      vibrate:,
+      
       tag: 'skyweather-alert',
       renotify: true
     });
@@ -159,7 +159,7 @@ async function checkWeatherNow(forceTest) {
   } catch (e) {}
 }
 
-function enableAlerts() {
+window.enableAlerts = function() {
   if (!('Notification' in window)) return alert('Ваш браузер не поддерживает уведомления');
   Notification.requestPermission().then(perm => {
     if (perm === 'granted') {
