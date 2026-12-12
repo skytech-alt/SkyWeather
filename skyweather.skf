@@ -718,11 +718,11 @@ app.маршрут("/manifest.json", "GET", функция(з) {
         "display": "standalone",
         "background_color": "#070d19",
         "theme_color": "#070d19",
-        "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}]
+        "icons": [{"src": "/icon-192.png", "sizes": "any", "type": "image/svg+xml"}]
     }
 })
 
-app.маршрут("/icon.svg", "GET", функция(з) {
+app.маршрут("/icon-192.png", "GET", функция(з) {
     пусть svg = "<svg xmlns='http://w3.org' viewBox='0 0 512 512'><rect width='512' height='512' rx='112' fill='#0f172a'/><circle cx='330' cy='180' r='85' fill='#fbbf24'/><path d='M150 360h220a75 75 0 0 0 12-149 110 110 0 0 0-214-24A85 85 0 0 0 150 360z' fill='#38bdf8'/></svg>"
     вернуть app.сырой_ответ(200, "image/svg+xml", svg)
 })
