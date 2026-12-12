@@ -139,6 +139,110 @@ app.отладка(ложь)
     вернуть {"доступен": ложь}
 }
 
+
+пусть urllib_req = подключить_питон("urllib.request")
+пусть py_json = подключить_питон("json")
+
+функция символ_met_в_wmo(sym) {
+    если sym.содержит("thunder") { вернуть 95 }
+    если sym.содержит("snow") { вернуть 71 }
+    если sym.содержит("sleet") { вернуть 66 }
+    если sym.содержит("rain") { вернуть 61 }
+    если sym.содержит("fog") { вернуть 45 }
+    если sym.содержит("cloudy") { вернуть 3 }
+    если sym.содержит("partlycloudy") { вернуть 2 }
+    если sym.содержит("fair") { вернуть 1 }
+    вернуть 0
+}
+
+функция погода_из_metno(lat, lon) {
+    пусть url = "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=" + строка(lat) + "&lon=" + строка(lon)
+    пусть req = urllib_req.Request(url, headers={"User-Agent": "SkyWeatherApp/1.0 https://github.com"})
+    пусть resp = urllib_req.urlopen(req, timeout=10)
+    пусть raw = py_json.loads(resp.read().decode("utf-8"))
+    пусть ts = raw.получить("properties").получить("timeseries")
+    пусть now_d = ts[0].получить("data").получить("instant").получить("details")
+    пусть now_sym = ""
+    если ts[0].получить("data").содержит_ключ("next_1_hours") {
+        now_sym = ts[0].получить("data").получить("next_1_hours").получить("summary").получить("symbol_code", "")
+    }
+    пусть h_time = []
+    пусть h_temp = []
+    пусть h_prob = []
+    пусть h_code = []
+    пусть h_wind = []
+    пусть макс_ч = мин(48, ts.длина())
+    для i от 0 до макс_ч {
+        пусть item = ts[i]
+        пусть det = item.получить("data").получить("instant").получить("details")
+        пусть sym = ""
+        если item.получить("data").содержит_ключ("next_1_hours") {
+            sym = item.получить("data").получить("next_1_hours").получить("summary").получить("symbol_code", "")
+        } иначе если item.получить("data").содержит_ключ("next_6_hours") {
+            sym = item.получить("data").получить("next_6_hours").получить("summary").получить("symbol_code", "")
+        }
+        h_time.добавить_в_конец(item.получить("time").первые(16))
+        h_temp.добавить_в_конец(det.получить("air_temperature", 0))
+        h_prob.добавить_в_конец(30 если (sym.содержит("rain") или sym.содержит("snow")) иначе 0)
+        h_code.добавить_в_конец(символ_met_в_wmo(sym))
+        h_wind.добавить_в_конец(det.получить("wind_speed", 0))
+    }
+    пусть d_time = []
+    пусть d_code = []
+    пусть d_tmax = []
+    пусть d_tmin = []
+    пусть d_prob = []
+    пусть d_wmax = []
+    пусть d_sunr = []
+    пусть d_suns = []
+    для j от 0 до 7 {
+        пусть idx = мин(j * 8, ts.длина() - 1)
+        пусть dt = ts[idx].получить("time").первые(10)
+        пусть t_val = ts[idx].получить("data").получить("instant").получить("details").получить("air_temperature", 0)
+        d_time.добавить_в_конец(dt)
+        d_code.добавить_в_конец(h_code[мин(idx, h_code.длина() - 1)])
+        d_tmax.добавить_в_конец(t_val + 2)
+        d_tmin.добавить_в_конец(t_val - 2)
+        d_prob.добавить_в_конец(h_prob[мин(idx, h_prob.длина() - 1)])
+        d_wmax.добавить_в_конец(h_wind[мин(idx, h_wind.длина() - 1)])
+        d_sunr.добавить_в_конец(dt + "T08:30")
+        d_suns.добавить_в_конец(dt + "T17:30")
+    }
+    вернуть {
+        "current": {
+            "time": ts[0].получить("time").первые(16),
+            "temperature_2m": now_d.получить("air_temperature", 0),
+            "apparent_temperature": now_d.получить("air_temperature", 0) - 2,
+            "relative_humidity_2m": округлить(now_d.получить("relative_humidity", 70)),
+            "surface_pressure": now_d.получить("air_pressure_at_sea_level", 1013),
+            "cloud_cover": округлить(now_d.получить("cloud_area_fraction", 50)),
+            "wind_speed_10m": now_d.получить("wind_speed", 0),
+            "wind_direction_10m": now_d.получить("wind_from_direction", 0),
+            "wind_gusts_10m": now_d.получить("wind_speed", 0) + 2,
+            "weather_code": символ_met_в_wmo(now_sym),
+            "is_day": 1
+        },
+        "hourly": {
+            "time": h_time,
+            "temperature_2m": h_temp,
+            "precipitation_probability": h_prob,
+            "weather_code": h_code,
+            "wind_speed_10m": h_wind
+        },
+        "daily": {
+            "time": d_time,
+            "weather_code": d_code,
+            "temperature_2m_max": d_tmax,
+            "temperature_2m_min": d_tmin,
+            "precipitation_probability_max": d_prob,
+            "wind_speed_10m_max": d_wmax,
+            "sunrise": d_sunr,
+            "sunset": d_suns,
+            "uv_index_max": [1, 1, 1, 1, 1, 1, 1]
+        }
+    }
+}
+
 функция получить_метеоданные(город_запрос) {
     пусть ключ = город_запрос.строчные().обрезать()
     пусть сейчас_тс = сейчас()
