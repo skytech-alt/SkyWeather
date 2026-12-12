@@ -157,8 +157,8 @@ app.отладка(ложь)
 
 функция погода_из_metno(lat, lon) {
     пусть url = "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=" + строка(lat) + "&lon=" + строка(lon)
-    пусть req = urllib_req.Request(url, headers={"User-Agent": "SkyWeatherApp/1.0 https://github.com"})
-    пусть resp = urllib_req.urlopen(req, timeout=10)
+    пусть req = urllib_req.request.Request(url, headers={"User-Agent": "SkyWeatherApp/1.0 https://github.com"})
+    пусть resp = urllib_req.request.urlopen(req, timeout=10)
     пусть raw = py_json.loads(resp.read().decode("utf-8"))
     пусть ts = raw.получить("properties").получить("timeseries")
     пусть now_d = ts[0].получить("data").получить("instant").получить("details")
