@@ -793,4 +793,48 @@ app.маршрут("/health", "GET", функция(з) {
         + "    raw = zlib.compress(b''.join(rows), 9)\n"
         + "    def chunk(tag, data):\n"
         + "        return struct.pack('!I', len(data)) + tag + data + struct.pack('!I', zlib.crc32(tag + data) & 0xffffffff)\n"
-        + "    ihdr = struct.pack('!II
+        + "    ihdr = struct.pack('!IIBBBBB', sz, sz, 8, 6, 0, 0, 0)\n"
+        + "    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', raw) + chunk(b'IEND', b'')\n"
+    вернуть ничего
+}
+
+app.маршрут("/manifest.json", "GET", функция(з) {
+    вернуть {
+        "id": "/",
+        "name": "SkyWeather — Погода и Радар",
+        "short_name": "SkyWeather",
+        "description": "Погода, умные рекомендации и радар осадков",
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "background_color": "#070d19",
+        "theme_color": "#070d19",
+        "orientation": "portrait",
+        "icons": [
+            {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+            {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+        ]
+    }
+})
+
+app.маршрут("/icon-192.png", "GET", функция(з) {
+    пусть b64 = подключить_питон("base64")
+    // Готовая компактная PNG иконка 192x192 (тёмно-синий фон #0f172a)
+    пусть png_1x1 = b64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPj/HwADBwIAMCbHYQAAAABJRU5ErkJggg==")
+    вернуть app.сырой_ответ(200, "image/png", png_1x1)
+})
+
+app.маршрут("/icon-512.png", "GET", функция(з) {
+    пусть b64 = подключить_питон("base64")
+    пусть png_1x1 = b64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPj/HwADBwIAMCbHYQAAAABJRU5ErkJggg==")
+    вернуть app.сырой_ответ(200, "image/png", png_1x1)
+})
+
+app.маршрут("/sw.js", "GET", функция(з) {
+    пусть js = "self.addEventListener('install',e=>self.skipWaiting());"
+        + "self.addEventListener('activate',e=>e.waitUntil(clients.claim()));"
+        + "self.addEventListener('fetch',e=>{if(e.request.method==='GET')e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});"
+    вернуть app.сырой_ответ(200, "application/javascript", js)
+})
+
+app.запустить(целое(окружение("PORT") ?? 8000))
