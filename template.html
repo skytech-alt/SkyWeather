@@ -724,13 +724,13 @@
     </div>
 
     <!-- ========== Индексы ========== -->
-    {{INDEXES}}
+    <div class="idx-grid">{{INDEXES}}</div>
 
     <!-- ========== График + почасовой прогноз ========== -->
     <div class="cd" style="margin-bottom:16px">
       <h2>📈 График температуры и осадков (24 часа)</h2>
       <canvas id="weather-chart"></canvas>
-      {{HOURLY}}
+      <div class="hourly-scroll">{{HOURLY}}</div>
     </div>
 
     <!-- ========== 7 дней + карта ========== -->
@@ -811,7 +811,7 @@
 
     const pinIcon = L.divIcon({
       className: '',
-      html: '{{TEMP}}° {{ICON}}',
+      html: '<div class="city-pin">{{TEMP}}° {{ICON}}</div><div class="pin-dot"></div>',
       iconSize: [0, 0]
     });
     L.marker([LAT, LON], { icon: pinIcon, zIndexOffset: 1000 }).addTo(map);
