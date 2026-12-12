@@ -774,29 +774,7 @@ app.маршрут("/health", "GET", функция(з) {
 пусть py_zlib = подключить_питон("zlib")
 пусть py_struct = подключить_питон("struct")
 
-функция сделать_png_иконку(размер) {
-    // Генерируем валидный темно-синий квадрат с голубым центром в формате PNG без сторонних библиотек
-    пусть raw = py_zlib.compress(b"")
-    пусть py_code = "import zlib, struct\n"
-        + "def make_png(sz):\n"
-        + "    rows = []\n"
-        + "    c = sz // 2\n"
-        + "    r2 = (sz // 3) ** 2\n"
-        + "    for y in range(sz):\n"
-        + "        row = bytearray([0])\n"
-        + "        for x in range(sz):\n"
-        + "            if (x-c)**2 + (y-c)**2 < r2:\n"
-        + "                row.extend([56, 189, 248, 255])\n"
-        + "            else:\n"
-        + "                row.extend([15, 23, 42, 255])\n"
-        + "        rows.append(bytes(row))\n"
-        + "    raw = zlib.compress(b''.join(rows), 9)\n"
-        + "    def chunk(tag, data):\n"
-        + "        return struct.pack('!I', len(data)) + tag + data + struct.pack('!I', zlib.crc32(tag + data) & 0xffffffff)\n"
-        + "    ihdr = struct.pack('!IIBBBBB', sz, sz, 8, 6, 0, 0, 0)\n"
-        + "    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', raw) + chunk(b'IEND', b'')\n"
-    вернуть ничего
-}
+
 
 app.маршрут("/manifest.json", "GET", функция(з) {
     вернуть {
