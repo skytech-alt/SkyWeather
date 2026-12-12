@@ -144,47 +144,58 @@ app.отладка(ложь)
     пусть сейчас_тс = сейчас()
 
     если КЭШ.содержит_ключ(ключ) {
-        пусть запись = КЭШ[ключ]
-        если (сейчас_тс - запись["время"]) < ВРЕМЯ_КЭША {
-            вернуть запись["данные"]
+        пусть запись = КЭШ.получить(ключ)
+        если (сейчас_тс - запись.получить("время")) < 1800 {
+            вернуть запись.получить("данные")
         }
     }
 
     пусть гео = найти_город(город_запрос)
-    если не гео["найден"] {
+    если не гео.получить("найден") {
         вернуть {"ошибка": "Город «" + город_запрос + "» не найден. Попробуйте уточнить название."}
     }
 
-    пусть lat = строка(гео["широта"])
-    пусть lon = строка(гео["долгота"])
-
-    // Open-Meteo: текущая погода + почасовой прогноз + 7 дней + УФ и качество воздуха
-    пусть om_url = "https:" + "//api." + "open-meteo." + "com/v1/forecast?latitude=" + lat + "&longitude=" + lon
-        + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,snowfall,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m"
-        + "&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m"
-        + "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_sum,precipitation_probability_max,wind_speed_10m_max"
-        + "&wind_speed_unit=ms&timezone=auto&forecast_days=7"
+    пусть lat = строка(гео.получить("широта"))
+    пусть lon = строка(гео.получить("долгота"))
 
     пусть om = ничего
+    пусть om_ok = ложь
+    пусть met_ok = ложь
+
+    // 1. Сначала пробуем MET Norway (api.met.no) — он не блокирует IP Render (нет ошибки 429)
     попробовать {
-        om = http_json(om_url)
-    } поймать e {
-        вернуть {"ошибка": "Не удалось связаться с Open-Meteo API: " + строка(e)}
+        om = погода_из_metno(lat, lon)
+        met_ok = истина
+    } поймать e_met {
+        // 2. Если met.no недоступен — пробуем Open-Meteo
+        пусть om_url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon
+            + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,snowfall,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m"
+            + "&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m"
+            + "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_sum,precipitation_probability_max,wind_speed_10m_max"
+            + "&wind_speed_unit=ms&timezone=auto&forecast_days=7"
+        попробовать {
+            om = http_json(om_url)
+            om_ok = истина
+        } поймать e_om {
+            вернуть {"ошибка": "Не удалось получить погоду (MET: " + строка(e_met) + " | OM: " + строка(e_om) + ")"}
+        }
     }
 
-    // Дополнительно берём индекс качества воздуха (AQI / PM2.5)
+    // 3. Качество воздуха (безопасно, не ломает страницу при 429)
     пусть aqi_данные = {"aqi": ничего, "pm25": ничего}
     попробовать {
-        пусть aqi_url = "https:" + "//air-quality-api." + "open-meteo." + "com/v1/air-quality?latitude=" + lat + "&longitude=" + lon + "&current=european_aqi,pm2_5"
+        пусть aqi_url = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + lat + "&longitude=" + lon + "&current=european_aqi,pm2_5"
         пусть aqi_json = http_json(aqi_url)
         если aqi_json.содержит_ключ("current") {
-            aqi_данные["aqi"] = aqi_json["current"].получить("european_aqi", ничего)
-            aqi_данные["pm25"] = aqi_json["current"].получить("pm2_5", ничего)
+            aqi_данные = {
+                "aqi": aqi_json.получить("current").получить("european_aqi", ничего),
+                "pm25": aqi_json.получить("current").получить("pm2_5", ничего)
+            }
         }
     } поймать e {}
 
-    пусть pkg_res = данные_из_пакета_weather(гео["имя"])
-    пусть wttr_res = данные_wttr(гео["имя"])
+    пусть pkg_res = данные_из_пакета_weather(гео.получить("имя"))
+    пусть wttr_res = данные_wttr(гео.получить("имя"))
     пусть noaa_kp = получить_магнитные_бури()
 
     пусть итог = {
@@ -200,6 +211,7 @@ app.отладка(ложь)
         "обновлено": дата_сейчас("%H:%M:%S")
     }
 
+    КЭШ = КЭШ
     КЭШ[ключ] = {"время": сейчас_тс, "данные": итог}
     вернуть итог
 }
