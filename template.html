@@ -56,6 +56,69 @@ function mobTab(tab, btn) {
   }
 }
 
+
+// 1. Живые подсказки городов при вводе
+let acTimer = null;
+function searchSuggest(val) {
+  clearTimeout(acTimer);
+  const box = document.getElementById('ac-list');
+  if (val.trim().length < 2) { box.style.display = 'none'; return; }
+  acTimer = setTimeout(async () => {
+    try {
+      const r = await fetch('https://geocoding-api.open-meteo.com/v1/search?count=5&language=ru&format=json&name=' + encodeURIComponent(val.trim())).then(x => x.json());
+      if (!r.results || !r.results.length) { box.style.display = 'none'; return; }
+      box.innerHTML = r.results.map(c =>
+        '<div class="ac-item" onclick="pickCity(\'' + c.name.replace(/'/g, '') + '\')">' +
+        '<b>' + c.name + '</b><span style="color:#94a3b8;font-size:12px;">' + (c.admin1 || '') + ' · ' + (c.country || '') + '</span></div>'
+      ).join('');
+      box.style.display = 'block';
+    } catch(e) {}
+  }, 280);
+}
+function pickCity(name) {
+  document.getElementById('city-input').value = name;
+  document.getElementById('ac-list').style.display = 'none';
+  window.location.href = '/?city=' + encodeURIComponent(name);
+}
+document.addEventListener('click', e => {
+  if (!e.target.closest('.ac-wrap')) document.getElementById('ac-list').style.display = 'none';
+});
+
+// 2. Сравнение двух городов через встроенное /api/weather
+async function compareCity() {
+  const target = document.getElementById('cmp-city').value.trim();
+  if (!target) return;
+  const out = document.getElementById('cmp-result');
+  out.innerHTML = '<div class="ml" style="margin-top:10px;">Загружаем данные для ' + target + '...</div>';
+  try {
+    const data = await fetch('/api/weather?city=' + encodeURIComponent(target)).then(r => r.json());
+    if (!data.ок) { out.innerHTML = '<div style="color:#f87171;margin-top:10px;">⚠️ ' + data.ошибка + '</div>'; return; }
+    const c2 = data.текущая;
+    const t1 = parseFloat('{{TEMP}}');
+    const t2 = Math.round(c2.temperature_2m);
+    const diff = t2 - t1;
+    const diffStr = diff === 0 ? 'одинаковая температура' : (diff > 0 ? 'теплее на ' + diff + '°C' : 'холоднее на ' + Math.abs(diff) + '°C');
+    out.innerHTML = '<div class="cmp-grid">' +
+      '<div class="cmp-box"><div class="ml">📍 Сейчас здесь</div><h2 style="margin:6px 0;">{{CITY}}: {{TEMP}}°C</h2><div class="ml">💨 {{WIND}} · 💧 {{HUM}}%</div></div>' +
+      '<div class="cmp-box" style="border-color:#38bdf8;"><div class="ml">✈️ ' + data.город.страна + ' (' + diffStr + ')</div><h2 style="margin:6px 0;color:#38bdf8;">' + data.город.имя + ': ' + (t2 > 0 ? '+' + t2 : t2) + '°C</h2><div class="ml">💨 ' + c2.wind_speed_10m + ' м/с · 💧 ' + c2.relative_humidity_2m + '%</div></div>' +
+      '</div>';
+  } catch(e) { out.innerHTML = '<div style="color:#f87171;margin-top:10px;">Ошибка запроса</div>'; }
+}
+
+// 3. Браузерные уведомления об осадках
+function enableAlerts() {
+  if (!('Notification' in window)) return alert('Уведомления не поддерживаются этим браузером');
+  Notification.requestPermission().then(perm => {
+    if (perm === 'granted') {
+      document.getElementById('alert-btn').innerText = '🔔 Включены';
+      new Notification('SkyWeather — Уведомления активны', {
+        body: 'Сейчас в г. {{CITY}}: {{TEMP}}°C, {{DESC}}. Мы предупредим об осадках!',
+        icon: '/icon-192.png'
+      });
+    }
+  });
+}
+
 </script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
@@ -116,10 +179,27 @@ input[type=range].tl-slider { width: 100%; accent-color: #fbbf24; cursor: pointe
   .mob-hide { display: none !important; }
 }
 
+.src-row{display:flex;justify-content:space-between;align-items:center;font-size:13px;padding:4px 0;color:#cbd5e1}
+
+.ac-wrap { position: relative; flex: 1; }
+.ac-list { position: absolute; top: 100%; left: 0; right: 0; background: #0f172a; border: 1px solid #38bdf8; border-radius: 12px; margin-top: 4px; z-index: 3000; display: none; overflow: hidden; box-shadow: 0 10px 25px rgba(0,0,0,0.6); }
+.ac-item { padding: 10px 14px; font-size: 14px; cursor: pointer; border-bottom: 1px solid #1e293b; display: flex; justify-content: space-between; }
+.ac-item:hover { background: #1e293b; color: #38bdf8; }
+.cmp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.cmp-box { background: #0b1324; padding: 14px; border-radius: 12px; border: 1px solid #1e293b; }
+
 </style><link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#070d19"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" href="/icon.svg">
 </head><body><div class="w">
 <div class="hd"><div class="logo">⛈️ Sky<span>Weather</span></div>
-<div class="act-btns"><button type="button" class="icon-btn" onclick="locateMe()">📍 Рядом</button><button type="button" class="icon-btn" onclick="toggleFav('{{CITY}}')" id="fav-btn">⭐ В избранное</button><button type="button" class="icon-btn" onclick="shareWeather()">📤 Поделиться</button></div><form class="sb" action="/"><input name="city" value="{{CITY}}" placeholder="Город..."><button>Найти</button></form></div>
+<div class="act-btns"><button type="button" class="icon-btn" onclick="locateMe()">📍 Рядом</button><button type="button" class="icon-btn" onclick="toggleFav('{{CITY}}')" id="fav-btn">⭐ В избранное</button><button type="button" class="icon-btn" onclick="enableAlerts()" id="alert-btn">🔔 Уведомления</button>
+  <button type="button" class="icon-btn" onclick="shareWeather()">📤 Поделиться</button>
+  <button type="button" class="icon-btn" style="border-color:#38bdf8;color:#38bdf8;" onclick="openInstallHelp()">📲 Приложение</button></div><form class="sb" action="/" autocomplete="off">
+  <div class="ac-wrap">
+    <input id="city-input" name="city" value="{{CITY}}" placeholder="Поиск города или района..." oninput="searchSuggest(this.value)">
+    <div class="ac-list" id="ac-list"></div>
+  </div>
+  <button>Найти</button>
+</form></div>
 <div class="install-banner" id="inst-box"><span>📲 Установить SkyWeather на телефон</span><button onclick="installApp()">Установить</button></div>
 <div class="qc" id="fav-bar"></div>
 {{ALERT}}
@@ -127,8 +207,8 @@ input[type=range].tl-slider { width: 100%; accent-color: #fbbf24; cursor: pointe
 <div class="g2"><div class="cd"><div style="display:flex;justify-content:space-between"><div><h2>{{CITY}}</h2><div class="ml">{{SUB}}</div></div><div class="ml">🌅 {{SUNR}}<br>🌇 {{SUNS}}</div></div>
 <div class="tb"><div style="font-size:56px">{{ICON}}</div><div class="th">{{TEMP}}°</div><div><b>{{DESC}}</b><div class="ml">Ощущается {{FEELS}}°C</div></div></div>
 <div class="mt"><div class="m"><div class="ml">💨 Ветер</div><div class="mv">{{WIND}}</div></div><div class="m"><div class="ml">💧 Влажность</div><div class="mv">{{HUM}}%</div></div><div class="m"><div class="ml">🌡 Давление</div><div class="mv">{{PRES}} мм</div></div>
-<div class="m"><div class="ml">☁️ Облачность</div><div class="mv">{{CLD}}%</div></div><div class="m"><div class="ml">☀️ Макс. УФ</div><div class="mv">{{UV}}</div></div><div class="m"><div class="ml">🌬 Воздух</div><div class="mv">{{AQI}}</div></div></div></div>
-<div class="cd"><h3 style="margin-bottom:12px">🧠 Рекомендации</h3>{{ADVICE}}</div></div>
+<div class="m"><div class="ml">☁️ Облачность</div><div class="mv">{{CLD}}%</div></div><div class="m"><div class="ml">☀️ Макс. УФ</div><div class="mv">{{UV}}</div></div><div class="m"><div class="ml">🌬 Воздух</div><div class="mv">{{AQI}}</div></div><div class="m"><div class="ml">🌪 Порывы ветра</div><div class="mv">{{GUSTS}}</div></div><div class="m"><div class="ml">💦 Точка росы</div><div class="mv">{{DEW}}</div></div><div class="m"><div class="ml">🧲 Магнитосфера</div><div class="mv">{{KP}}</div></div><div class="m"><div class="ml">🎯 Точность модели</div><div class="mv">{{CONFIDENCE}}</div></div><div class="m"><div class="ml">🌙 Фаза Луны</div><div class="mv">{{MOON}}</div></div></div></div>
+<div class="cd"><h3 style="margin-bottom:12px">🧠 Рекомендации</h3>{{ADVICE}}<div style="margin-top:14px;padding-top:12px;border-top:1px solid #1e293b;"><div class="ml" style="margin-bottom:6px;font-weight:700;">📡 СВЕРКА МЕТЕОИСТОЧНИКОВ</div>{{SOURCES_COMPARE}}</div></div></div>
 <div class="idx-grid">{{INDEXES}}</div>
 <div class="cd" style="margin-bottom:16px"><h3 style="margin-bottom:12px">📈 График температуры и осадков (24 часа)</h3><canvas id="weather-chart"></canvas><div class="hourly-scroll">{{HOURLY}}</div></div>
 <div class="g2"><div class="cd"><h3 style="margin-bottom:10px">📅 На 7 дней</h3>{{DAILY}}</div>
@@ -326,5 +406,79 @@ function mobTab(tab, btn) {
   }
 }
 
+
+// 1. Живые подсказки городов при вводе
+let acTimer = null;
+function searchSuggest(val) {
+  clearTimeout(acTimer);
+  const box = document.getElementById('ac-list');
+  if (val.trim().length < 2) { box.style.display = 'none'; return; }
+  acTimer = setTimeout(async () => {
+    try {
+      const r = await fetch('https://geocoding-api.open-meteo.com/v1/search?count=5&language=ru&format=json&name=' + encodeURIComponent(val.trim())).then(x => x.json());
+      if (!r.results || !r.results.length) { box.style.display = 'none'; return; }
+      box.innerHTML = r.results.map(c =>
+        '<div class="ac-item" onclick="pickCity(\'' + c.name.replace(/'/g, '') + '\')">' +
+        '<b>' + c.name + '</b><span style="color:#94a3b8;font-size:12px;">' + (c.admin1 || '') + ' · ' + (c.country || '') + '</span></div>'
+      ).join('');
+      box.style.display = 'block';
+    } catch(e) {}
+  }, 280);
+}
+function pickCity(name) {
+  document.getElementById('city-input').value = name;
+  document.getElementById('ac-list').style.display = 'none';
+  window.location.href = '/?city=' + encodeURIComponent(name);
+}
+document.addEventListener('click', e => {
+  if (!e.target.closest('.ac-wrap')) document.getElementById('ac-list').style.display = 'none';
+});
+
+// 2. Сравнение двух городов через встроенное /api/weather
+async function compareCity() {
+  const target = document.getElementById('cmp-city').value.trim();
+  if (!target) return;
+  const out = document.getElementById('cmp-result');
+  out.innerHTML = '<div class="ml" style="margin-top:10px;">Загружаем данные для ' + target + '...</div>';
+  try {
+    const data = await fetch('/api/weather?city=' + encodeURIComponent(target)).then(r => r.json());
+    if (!data.ок) { out.innerHTML = '<div style="color:#f87171;margin-top:10px;">⚠️ ' + data.ошибка + '</div>'; return; }
+    const c2 = data.текущая;
+    const t1 = parseFloat('{{TEMP}}');
+    const t2 = Math.round(c2.temperature_2m);
+    const diff = t2 - t1;
+    const diffStr = diff === 0 ? 'одинаковая температура' : (diff > 0 ? 'теплее на ' + diff + '°C' : 'холоднее на ' + Math.abs(diff) + '°C');
+    out.innerHTML = '<div class="cmp-grid">' +
+      '<div class="cmp-box"><div class="ml">📍 Сейчас здесь</div><h2 style="margin:6px 0;">{{CITY}}: {{TEMP}}°C</h2><div class="ml">💨 {{WIND}} · 💧 {{HUM}}%</div></div>' +
+      '<div class="cmp-box" style="border-color:#38bdf8;"><div class="ml">✈️ ' + data.город.страна + ' (' + diffStr + ')</div><h2 style="margin:6px 0;color:#38bdf8;">' + data.город.имя + ': ' + (t2 > 0 ? '+' + t2 : t2) + '°C</h2><div class="ml">💨 ' + c2.wind_speed_10m + ' м/с · 💧 ' + c2.relative_humidity_2m + '%</div></div>' +
+      '</div>';
+  } catch(e) { out.innerHTML = '<div style="color:#f87171;margin-top:10px;">Ошибка запроса</div>'; }
+}
+
+// 3. Браузерные уведомления об осадках
+function enableAlerts() {
+  if (!('Notification' in window)) return alert('Уведомления не поддерживаются этим браузером');
+  Notification.requestPermission().then(perm => {
+    if (perm === 'granted') {
+      document.getElementById('alert-btn').innerText = '🔔 Включены';
+      new Notification('SkyWeather — Уведомления активны', {
+        body: 'Сейчас в г. {{CITY}}: {{TEMP}}°C, {{DESC}}. Мы предупредим об осадках!',
+        icon: '/icon-192.png'
+      });
+    }
+  });
+}
+
 </script>
+
+<div class="cd" style="margin-top:16px;" id="compare-card">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+    <h3>⚖️ Сравнить «{{CITY}}» с другим городом</h3>
+    <div style="display:flex;gap:8px;">
+      <input id="cmp-city" placeholder="Например: Сочи или Токио" style="padding:8px 12px;border-radius:10px;border:1px solid #334155;background:#0f172a;color:#fff;">
+      <button type="button" class="bt" onclick="compareCity()">Сравнить</button>
+    </div>
+  </div>
+  <div id="cmp-result"></div>
+</div>
 </body></html>
