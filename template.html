@@ -106,18 +106,81 @@ async function compareCity() {
 }
 
 // 3. Браузерные уведомления об осадках
-function enableAlerts() {
-  if (!('Notification' in window)) return alert('Уведомления не поддерживаются этим браузером');
-  Notification.requestPermission().then(perm => {
-    if (perm === 'granted') {
-      document.getElementById('alert-btn').innerText = '🔔 Включены';
-      new Notification('SkyWeather — Уведомления активны', {
-        body: 'Сейчас в г. {{CITY}}: {{TEMP}}°C, {{DESC}}. Мы предупредим об осадках!',
+: {{TEMP}}°C, {{DESC}}. Мы предупредим об осадках!',
         icon: '/icon-192.png'
       });
     }
   });
 }
+
+
+async function pushSwAlert(title, body) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    await reg.showNotification(title, {
+      body: body,
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      vibrate:,
+      tag: 'skyweather-alert',
+      renotify: true
+    });
+  } catch (e) {
+    new Notification(title, { body: body, icon: '/icon-192.png' });
+  }
+}
+
+async function checkWeatherNow(forceTest) {
+  const city = localStorage.getItem('sw_alert_city') || '{{CITY}}';
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const last = parseInt(localStorage.getItem('sw_alert_ts') || '0');
+  if (!forceTest && (Date.now() - last < 3600000)) return;
+
+  try {
+    const d = await fetch('/api/weather?city=' + encodeURIComponent(city)).then(r => r.json());
+    if (!d.ок) return;
+    const c = d.текущая;
+    const t = Math.round(c.temperature_2m);
+    const w = c.wind_speed_10m;
+    const code = c.weather_code;
+    let warn = '';
+    if (code >= 71 && code <= 86) warn = '❄️ Идёт снег (' + t + '°C). Будьте аккуратны на дорогах!';
+    else if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) warn = '🌧 Идёт дождь (' + t + '°C). Возьмите зонт!';
+    else if (code >= 95) warn = '⛈ Гроза и шквалы! Не паркуйте авто под деревьями.';
+    else if (w >= 11) warn = '💨 Сильный ветер ' + w + ' м/с!';
+    else if (t <= -15) warn = '🥶 Сильный мороз: ' + t + '°C. Одевайтесь теплее!';
+
+    if (warn || forceTest) {
+      localStorage.setItem('sw_alert_ts', String(Date.now()));
+      const msg = warn || ('Сейчас в г. ' + city + ': ' + (t > 0 ? '+' + t : t) + '°C, осадков нет. Мониторинг активен!');
+      await pushSwAlert('SkyWeather — ' + city, msg);
+    }
+  } catch (e) {}
+}
+
+function enableAlerts() {
+  if (!('Notification' in window)) return alert('Ваш браузер не поддерживает уведомления');
+  Notification.requestPermission().then(perm => {
+    if (perm === 'granted') {
+      localStorage.setItem('sw_alert_city', '{{CITY}}');
+      const btn = document.getElementById('alert-btn');
+      if (btn) btn.innerText = '🔔 Включены';
+      checkWeatherNow(true);
+    } else {
+      alert('Разрешите уведомления в настройках сайта/браузера на телефоне.');
+    }
+  });
+}
+
+(function initAlerts() {
+  if ('Notification' in window && Notification.permission === 'granted' && localStorage.getItem('sw_alert_city')) {
+    const btn = document.getElementById('alert-btn');
+    if (btn) btn.innerText = '🔔 Включены';
+    checkWeatherNow(false);
+    setInterval(() => checkWeatherNow(false), 1800000);
+  }
+})();
 
 </script>
 <style>
@@ -456,13 +519,7 @@ async function compareCity() {
 }
 
 // 3. Браузерные уведомления об осадках
-function enableAlerts() {
-  if (!('Notification' in window)) return alert('Уведомления не поддерживаются этим браузером');
-  Notification.requestPermission().then(perm => {
-    if (perm === 'granted') {
-      document.getElementById('alert-btn').innerText = '🔔 Включены';
-      new Notification('SkyWeather — Уведомления активны', {
-        body: 'Сейчас в г. {{CITY}}: {{TEMP}}°C, {{DESC}}. Мы предупредим об осадках!',
+: {{TEMP}}°C, {{DESC}}. Мы предупредим об осадках!',
         icon: '/icon-192.png'
       });
     }
