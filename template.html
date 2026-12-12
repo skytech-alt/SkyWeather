@@ -856,15 +856,8 @@ map.on('click', e => {
   gridPoints.forEach(pt => { const d = Math.hypot(pt.lat - e.latlng.lat, pt.lon - e.latlng.lng); if (d < bd) { bd = d; best = pt; } });
   const t = Math.round(best.temps[curHour] ?? 0), w = best.winds[curHour] ?? 0, p = best.probs[curHour] ?? 0, hh = hoursList[curHour] ? hoursList[curHour].slice(11, 16) : 'Сейчас';
   L.popup().setLatLng(e.latlng).setContent('<div style="font-family:system-ui"><b>🕒 Прогноз на ' + hh + '</b><br><span style="font-size:18px;font-weight:800">' + (t > 0 ? '+' + t : t) + '°C</span><br>🌧 Осадки: <b>' + p + '%</b><br>💨 Ветер: <b>' + w + ' м/с</b></div>').openOn(map);
-}); else {
-        if (radarLayers[ix]) radarLayers[ix].setOpacity(0);
-        loadGrid(mode);
-      }
-    }
+});
 
-    /* =========================================================
-       График температуры и осадков
-       ========================================================= */
     (function drawChart() {
       const c = document.getElementById('weather-chart');
       if (!c) return;
