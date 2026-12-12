@@ -812,4 +812,7 @@ app.маршрут("/sw.js", "GET", функция(з) {
     пусть js = "self.addEventListener('install',e=>self.skipWaiting());"
         + "self.addEventListener('activate',e=>e.waitUntil(clients.claim()));self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow('/'));});"
         + "self.addEventListener('fetch',e=>{if(e.request.method==='GET')e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});"
-    ве
+    вернуть app.сырой_ответ(200, "application/javascript", js)
+})
+
+app.запустить(целое(окружение("PORT") ?? 8000))
