@@ -144,6 +144,30 @@ app.отладка(ложь)
 пусть urllib_req = подключить_питон("urllib.request")
 пусть py_json = подключить_питон("json")
 
+
+пусть py_dt = подключить_питон("datetime")
+пусть py_zi = подключить_питон("zoneinfo")
+
+функция utc_в_местное(utc_iso, tz_имя) {
+    попробовать {
+        пусть чистый = utc_iso.первые(16) + ":00+00:00"
+        пусть dt_utc = py_dt.datetime.fromisoformat(чистый)
+        пусть tz = py_zi.ZoneInfo(tz_имя)
+        вернуть dt_utc.astimezone(tz).strftime("%Y-%m-%dT%H:%M")
+    } поймать e {
+        вернуть utc_iso.первые(16)
+    }
+}
+
+функция местное_время_сейчас(tz_имя) {
+    попробовать {
+        пусть tz = py_zi.ZoneInfo(tz_имя)
+        вернуть py_dt.datetime.now(tz).strftime("%H:%M:%S")
+    } поймать e {
+        вернуть дата_сейчас("%H:%M:%S")
+    }
+}
+
 функция символ_met_в_wmo(sym) {
     если sym.содержит("thunder") { вернуть 95 }
     если sym.содержит("snow") { вернуть 71 }
@@ -156,7 +180,7 @@ app.отладка(ложь)
     вернуть 0
 }
 
-функция погода_из_metno(lat, lon) {
+функция погода_из_metno(lat, lon, tz_имя = "Europe/Moscow") {
     пусть url = "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=" + строка(lat) + "&lon=" + строка(lon)
     пусть req = urllib_req.request.Request(url, headers={"User-Agent": "SkyWeatherApp/1.0 https://github.com"})
     пусть resp = urllib_req.request.urlopen(req, timeout=10)
@@ -182,7 +206,7 @@ app.отладка(ложь)
         } иначе если item.получить("data").содержит_ключ("next_6_hours") {
             sym = item.получить("data").получить("next_6_hours").получить("summary").получить("symbol_code", "")
         }
-        h_time.добавить_в_конец(item.получить("time").первые(16))
+        h_time.добавить_в_конец(utc_в_местное(item.получить("time"), tz_имя))
         h_temp.добавить_в_конец(det.получить("air_temperature", 0))
         если sym.содержит("rain") или sym.содержит("snow") или sym.содержит("sleet") { h_prob.добавить_в_конец(65) } иначе { h_prob.добавить_в_конец(0) }
         h_code.добавить_в_конец(символ_met_в_wmo(sym))
@@ -198,7 +222,7 @@ app.отладка(ложь)
     пусть d_suns = []
     для j от 0 до 7 {
         пусть idx = мин(j * 8, ts.длина() - 1)
-        пусть dt = ts[idx].получить("time").первые(10)
+        пусть dt = utc_в_местное(ts[idx].получить("time"), tz_имя).первые(10)
         пусть t_val = ts[idx].получить("data").получить("instant").получить("details").получить("air_temperature", 0)
         d_time.добавить_в_конец(dt)
         d_code.добавить_в_конец(h_code[мин(idx, h_code.длина() - 1)])
@@ -211,7 +235,7 @@ app.отладка(ложь)
     }
     вернуть {
         "current": {
-            "time": ts[0].получить("time").первые(16),
+            "time": utc_в_местное(ts[0].получить("time"), tz_имя),
             "temperature_2m": now_d.получить("air_temperature", 0),
             "apparent_temperature": now_d.получить("air_temperature", 0) - 2,
             "relative_humidity_2m": округлить(now_d.получить("relative_humidity", 70)),
@@ -262,6 +286,8 @@ app.отладка(ложь)
 
     пусть lat = строка(гео.получить("широта"))
     пусть lon = строка(гео.получить("долгота"))
+    пусть tz = гео.получить("часовой_пояс", "Europe/Moscow")
+    если tz == "auto" или tz == "" { tz = "Europe/Moscow" }
 
     пусть om = ничего
     пусть om_ok = ложь
@@ -269,7 +295,7 @@ app.отладка(ложь)
 
     // 1. Сначала пробуем MET Norway (api.met.no) — он не блокирует IP Render (нет ошибки 429)
     попробовать {
-        om = погода_из_metno(lat, lon)
+        om = погода_из_metno(lat, lon, tz)
         met_ok = истина
     } поймать e_met {
         // 2. Если met.no недоступен — пробуем Open-Meteo
@@ -313,7 +339,7 @@ app.отладка(ложь)
         "noaa": noaa_kp,
         "om_ok": om_ok,
         "met_ok": met_ok,
-        "обновлено": дата_сейчас("%H:%M:%S")
+        "обновлено": местное_время_сейчас(tz)
     }
 
     КЭШ = КЭШ
