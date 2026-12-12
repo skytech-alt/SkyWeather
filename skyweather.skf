@@ -783,6 +783,124 @@ app.маршрут("/health", "GET", функция(з) {
 })
 
 // Фоновый поток самопинга каждые 10 минут (если приложение запущено на Render)
+
+// ============================================================================
+// НАСТОЯЩИЙ ФОНОВЫЙ WEB PUSH (VAPID) — ПРИХОДИТ ДАЖЕ ПРИ ЗАКРЫТОМ ПРИЛОЖЕНИИ
+// ============================================================================
+
+пусть py_os = подключить_питон("os")
+пусть py_wp = ничего
+попробовать {
+    py_wp = подключить_питон("pywebpush")
+} поймать e {}
+
+пусть ФАЙЛ_ПОДПИСОК = "push_subs.json"
+пусть ФАЙЛ_VAPID = "vapid_keys.json"
+
+функция получить_vapid() {
+    если py_os.path.exists(ФАЙЛ_VAPID) {
+        вернуть json_разобрать(читать_файл(ФАЙЛ_VAPID))
+    }
+    // Генерируем пару ECDSA P-256 ключей для Web Push один раз
+    пусть crypto_mod = подключить_питон("cryptography.hazmat.primitives.asymmetric.ec")
+    пусть ser_mod = подключить_питон("cryptography.hazmat.primitives.serialization")
+    пусть b64_mod = подключить_питон("base64")
+    пусть priv = crypto_mod.generate_private_key(crypto_mod.SECP256R1())
+    пусть priv_pem = priv.private_bytes(
+        ser_mod.Encoding.PEM,
+        ser_mod.PrivateFormat.PKCS8,
+        ser_mod.NoEncryption()
+    ).decode("utf-8")
+    пусть pub_bytes = priv.public_key().public_bytes(
+        ser_mod.Encoding.X962,
+        ser_mod.PublicFormat.UncompressedPoint
+    )
+    пусть pub_b64 = b64_mod.urlsafe_b64encode(pub_bytes).decode("utf-8").rstrip("=")
+    пусть пара = {"public": pub_b64, "private": priv_pem}
+    записать_файл(ФАЙЛ_VAPID, json_создать(пара))
+    вернуть пара
+}
+
+app.маршрут("/api/push/key", "GET", функция(з) {
+    попробовать {
+        пусть v = получить_vapid()
+        вернуть {"ok": истина, "publicKey": v.получить("public")}
+    } поймать e {
+        вернуть {"ok": ложь, "error": строка(e)}
+    }
+})
+
+app.маршрут("/api/push/subscribe", "POST", функция(з) {
+    попробовать {
+        пусть тело = з.получить("тело_json")
+        пусть город = тело.получить("city", "Санкт-Петербург")
+        пусть sub = тело.получить("subscription")
+        пусть список = []
+        если py_os.path.exists(ФАЙЛ_ПОДПИСОК) {
+            список = json_разобрать(читать_файл(ФАЙЛ_ПОДПИСОК))
+        }
+        // Обновляем или добавляем подписку
+        пусть новый = []
+        пусть ep = sub.получить("endpoint", "")
+        для item в список {
+            если item.получить("sub").получить("endpoint", "") != ep {
+                новый.добавить_в_конец(item)
+            }
+        }
+        новый.добавить_в_конец({"city": город, "sub": sub, "last_sent": 0})
+        записать_файл(ФАЙЛ_ПОДПИСОК, json_создать(новый))
+        вернуть {"ok": истина}
+    } поймать e {
+        вернуть app.json_ответ({"ok": ложь, "error": строка(e)}, 400)
+    }
+})
+
+функция рассылка_фоновых_пушей() {
+    если есть_ничего(py_wp) или не py_os.path.exists(ФАЙЛ_ПОДПИСОК) {
+        вернуть ничего
+    }
+    пусть v = получить_vapid()
+    пусть список = json_разобрать(читать_файл(ФАЙЛ_ПОДПИСОК))
+    пусть тс = сейчас()
+    пусть обновленный = []
+
+    для item в список {
+        пусть город = item.получить("city", "Санкт-Петербург")
+        пусть last = item.получить("last_sent", 0)
+        // Проверяем погоду и шлём не чаще раза в 3 часа при изменении погоды / осадках / утренней сводке
+        если (тс - last) >= 10800 {
+            попробовать {
+                пусть д = получить_метеоданные(город)
+                если есть_ничего(д.получить("ошибка")) {
+                    пусть cur = д.получить("open_meteo").получить("current")
+                    пусть t = округлить(cur.получить("temperature_2m", 0))
+                    пусть w = cur.получить("wind_speed_10m", 0)
+                    пусть code = cur.получить("weather_code", 0)
+                    пусть час_сейчас = целое(местное_время_сейчас(д.получить("город").получить("часовой_пояс", "Europe/Moscow")).первые(2))
+                    пусть текст = ""
+                    если code >= 71 и code <= 86 { текст = "❄️ Идёт снег (" + строка(t) + "°C). Будьте аккуратнее!" }
+                    иначе если (code >= 51 и code <= 67) или (code >= 80 и code <= 82) { текст = "🌧 Идёт дождь (" + строка(t) + "°C). Возьмите зонт!" }
+                    иначе если w >= 12 { текст = "💨 Сильный ветер " + строка(w) + " м/с в г. " + город }
+                    иначе если час_сейчас == 8 { текст = "🌅 Утренняя сводка: " + строка(t) + "°C, ветер " + строка(w) + " м/с." }
+
+                    если текст != "" {
+                        пусть payload = json_создать({"title": "SkyWeather — " + город, "body": текст})
+                        py_wp.webpush(
+                            subscription_info=item.получить("sub"),
+                            data=payload,
+                            vapid_private_key=v.получить("private"),
+                            vapid_claims={"sub": "mailto:admin@skyweather.app"}
+                        )
+                        item["last_sent"] = тс
+                    }
+                }
+            } поймать e {}
+        }
+        обновленный.добавить_в_конец(item)
+    }
+    записать_файл(ФАЙЛ_ПОДПИСОК, json_создать(обновленный))
+}
+
 функция автопинг_render() {
     пусть url = окружение("RENDER_EXTERNAL_URL")
     если есть_ничего(url) или url == "" {
@@ -792,6 +910,7 @@ app.маршрут("/health", "GET", функция(з) {
         спать(600)
         попробовать {
             http_запрос(url + "/heal")
+        попробовать { рассылка_фоновых_пушей() } поймать e {}
         } поймать e {}
     }
 }
@@ -843,7 +962,7 @@ app.маршрут("/icon-512.png", "GET", функция(з) {
 app.маршрут("/sw.js", "GET", функция(з) {
     пусть js = "self.addEventListener('install',e=>self.skipWaiting());"
         + "self.addEventListener('activate',e=>e.waitUntil(clients.claim()));self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow('/'));});"
-        + "self.addEventListener('fetch',e=>{if(e.request.method==='GET')e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});"
+        + "self.addEventListener('push',e=>{const d=e.data?e.data.json():{title:'SkyWeather',body:'Обновление погоды'};e.waitUntil(self.registration.showNotification(d.title,{body:d.body,icon:'/icon-192.png',badge:'/icon-192.png'}));});self.addEventListener('fetch',e=>{if(e.request.method==='GET')e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});"
     вернуть app.сырой_ответ(200, "application/javascript", js)
 })
 

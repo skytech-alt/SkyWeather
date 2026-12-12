@@ -1,0 +1,2 @@
+skyforge-lang>=1.1.2.5
+pywebpush>=2.0.0
