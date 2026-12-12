@@ -518,6 +518,42 @@ app.отладка(ложь)
 }
 
 
+
+функция рассчитать_луну() {
+    // Точный расчёт синодического цикла Луны (29.53058867 дней) от новолуния 2000-01-06
+    пусть сек_с_эпохи = сейчас() - 947182440
+    пусть дней = сек_с_эпохи / 86400.0
+    пусть фаза = (дней % 29.53058867) / 29.53058867
+    если фаза < 0 { фаза += 1.0 }
+    пусть освещ = округлить((1.0 - косинус(фаза * 6.2831853)) * 50.0)
+    пусть имя = "Новолуние"
+    пусть иконка = "🌑"
+    если фаза < 0.06 { имя = "Новолуние"; иконка = "🌑" }
+    иначе если фаза < 0.22 { имя = "Растущий серп"; иконка = "🌒" }
+    иначе если фаза < 0.28 { имя = "Первая четверть"; иконка = "🌓" }
+    иначе если фаза < 0.47 { имя = "Прибывающая Луна"; иконка = "🌔" }
+    иначе если фаза < 0.53 { имя = "Полнолуние"; иконка = "🌕" }
+    иначе если фаза < 0.72 { имя = "Убывающая Луна"; иконка = "🌖" }
+    иначе если фаза < 0.78 { имя = "Последняя четверть"; иконка = "🌗" }
+    иначе { имя = "Старая Луна"; иконка = "🌘" }
+    вернуть {"имя": имя, "иконка": иконка, "освещ": освещ}
+}
+
+функция оценить_точность(t_main, wttr_res, met_ok, om_ok) {
+    пусть точность = 88
+    если met_ok и om_ok { точность = 94 }
+    если wttr_res.получить("доступен", ложь) {
+        пусть wt = дробное(wttr_res.получить("темп", t_main))
+        пусть разброс = модуль(t_main - wt)
+        если разброс <= 1.0 { точность = мин(98, точность + 4) }
+        иначе если разброс >= 3.5 { точность -= 12 }
+    }
+    пусть метка = "Высокая 🎯"
+    если точность < 80 { метка = "Неустойчивая ⚡" }
+    иначе если точность < 90 { метка = "Хорошая ✓" }
+    вернуть строка(точность) + "% (" + метка + ")"
+}
+
 функция рассчитать_индексы(cur, hourly, daily) {
     пусть t = cur.получить("temperature_2m", 0)
     пусть wind = cur.получить("wind_speed_10m", 0)
@@ -638,6 +674,10 @@ app.отладка(ложь)
     html = html.заменить("{{GUSTS}}", строка(порывы) + " м/с")
     html = html.заменить("{{KP}}", noaa.получить("статус", "Норма 🟢"))
     html = html.заменить("{{SOURCES_COMPARE}}", сверка)
+    пусть луна = рассчитать_луну()
+    пусть точн = оценить_точность(t_val, res.получить("wttr", {}), res.получить("met_ok", ложь), res.получить("om_ok", истина))
+    html = html.заменить("{{CONFIDENCE}}", точн)
+    html = html.заменить("{{MOON}}", луна.получить("иконка") + " " + луна.получить("имя") + " (" + строка(луна.получить("освещ")) + "%)")
     вернуть html
 }
 
@@ -753,48 +793,4 @@ app.маршрут("/health", "GET", функция(з) {
         + "    raw = zlib.compress(b''.join(rows), 9)\n"
         + "    def chunk(tag, data):\n"
         + "        return struct.pack('!I', len(data)) + tag + data + struct.pack('!I', zlib.crc32(tag + data) & 0xffffffff)\n"
-        + "    ihdr = struct.pack('!IIBBBBB', sz, sz, 8, 6, 0, 0, 0)\n"
-        + "    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', raw) + chunk(b'IEND', b'')\n"
-    вернуть ничего
-}
-
-app.маршрут("/manifest.json", "GET", функция(з) {
-    вернуть {
-        "id": "/",
-        "name": "SkyWeather — Погода и Радар",
-        "short_name": "SkyWeather",
-        "description": "Погода, умные рекомендации и радар осадков",
-        "start_url": "/",
-        "scope": "/",
-        "display": "standalone",
-        "background_color": "#070d19",
-        "theme_color": "#070d19",
-        "orientation": "portrait",
-        "icons": [
-            {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
-            {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
-        ]
-    }
-})
-
-app.маршрут("/icon-192.png", "GET", функция(з) {
-    пусть b64 = подключить_питон("base64")
-    // Готовая компактная PNG иконка 192x192 (тёмно-синий фон #0f172a)
-    пусть png_1x1 = b64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPj/HwADBwIAMCbHYQAAAABJRU5ErkJggg==")
-    вернуть app.сырой_ответ(200, "image/png", png_1x1)
-})
-
-app.маршрут("/icon-512.png", "GET", функция(з) {
-    пусть b64 = подключить_питон("base64")
-    пусть png_1x1 = b64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPj/HwADBwIAMCbHYQAAAABJRU5ErkJggg==")
-    вернуть app.сырой_ответ(200, "image/png", png_1x1)
-})
-
-app.маршрут("/sw.js", "GET", функция(з) {
-    пусть js = "self.addEventListener('install',e=>self.skipWaiting());"
-        + "self.addEventListener('activate',e=>e.waitUntil(clients.claim()));"
-        + "self.addEventListener('fetch',e=>{if(e.request.method==='GET')e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});"
-    вернуть app.сырой_ответ(200, "application/javascript", js)
-})
-
-app.запустить(целое(окружение("PORT") ?? 8000))
+        + "    ihdr = struct.pack('!II
