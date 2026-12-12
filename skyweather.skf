@@ -75,7 +75,8 @@ app.отладка(ложь)
     сумма += t_main
     счет += 1
     пусть сред = округлить(сумма / счет, 1)
-    пусть сред_с = ("+" + строка(сред)) если сред > 0 иначе строка(сред)
+    пусть сред_с = строка(сред)
+    если сред > 0 { сред_с = "+" + сред_с }
     строки = "<div class='src-row' style='border-bottom:1px solid #334155;padding-bottom:8px;margin-bottom:8px;'><span>🎯 Консенсус-температура</span><b style='color:#38bdf8;font-size:16px;'>" + сред_с + "°C</b></div>" + строки
     вернуть строки
 }
@@ -707,29 +708,6 @@ app.маршрут("/api/weather", "GET", функция(з) {
         "источник_пакет_weather": данные["пакет_weather"],
         "резерв_wttr": данные["wttr"]
     }
-})
-
-
-app.маршрут("/manifest.json", "GET", функция(з) {
-    вернуть {
-        "name": "SkyWeather",
-        "short_name": "SkyWeather",
-        "start_url": "/",
-        "display": "standalone",
-        "background_color": "#070d19",
-        "theme_color": "#070d19",
-        "icons": [{"src": "/icon-192.png", "sizes": "any", "type": "image/svg+xml"}]
-    }
-})
-
-app.маршрут("/icon-192.png", "GET", функция(з) {
-    пусть svg = "<svg xmlns='http://w3.org' viewBox='0 0 512 512'><rect width='512' height='512' rx='112' fill='#0f172a'/><circle cx='330' cy='180' r='85' fill='#fbbf24'/><path d='M150 360h220a75 75 0 0 0 12-149 110 110 0 0 0-214-24A85 85 0 0 0 150 360z' fill='#38bdf8'/></svg>"
-    вернуть app.сырой_ответ(200, "image/svg+xml", svg)
-})
-
-app.маршрут("/sw.js", "GET", функция(з) {
-    пусть js = "self.addEventListener('install',e=>self.skipWaiting());self.addEventListener('fetch',e=>{if(e.request.method==='GET')e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});"
-    вернуть app.сырой_ответ(200, "application/javascript", js)
 })
 
 
