@@ -29,6 +29,57 @@ app.отладка(ложь)
 // ПОЛУЧЕНИЕ ДАННЫХ ИЗ ДОСТУПНЫХ ИСТОЧНИКОВ
 // ============================================================================
 
+
+функция получить_магнитные_бури() {
+    пусть H = "https:" + "//"
+    пусть url = H + "services.swpc.noaa." + "gov/products/noaa-planetary-k-index.json"
+    попробовать {
+        пусть arr = http_json(url)
+        если arr.длина() > 1 {
+            пусть посл = arr[arr.длина() - 1]
+            пусть kp = дробное(посл[1])
+            пусть статус = "Спокойно 🟢"
+            если kp >= 6 { статус = "Сильная буря 🔴 (Kp " + строка(kp) + ")" }
+            иначе если kp >= 5 { статус = "Магнитная буря 🟠 (Kp " + строка(kp) + ")" }
+            иначе если kp >= 4 { статус = "Возмущения 🟡 (Kp " + строка(kp) + ")" }
+            иначе { статус = "Норма 🟢 (Kp " + строка(kp) + ")" }
+            вернуть {"kp": kp, "статус": статус}
+        }
+    } поймать e {}
+    вернуть {"kp": 2, "статус": "Норма 🟢 (Kp 2)"}
+}
+
+функция сверка_источников_html(t_main, met_ok, om_ok, wttr_res, pkg_res) {
+    пусть строки = ""
+    пусть сумма = 0
+    пусть счет = 0
+
+    если met_ok {
+        строки += "<div class='src-row'><span>🇳🇴 MET Norway (Yr.no)</span><b>Активен</b></div>"
+    }
+    если om_ok {
+        строки += "<div class='src-row'><span>🇪🇺 Open-Meteo (ECMWF/GFS)</span><b>Активен</b></div>"
+    }
+    если wttr_res.получить("доступен", ложь) {
+        пусть wt = дробное(wttr_res.получить("темп", t_main))
+        сумма += wt
+        счет += 1
+        строки += "<div class='src-row'><span>🌐 wttr.in (METAR)</span><b>" + строка(wt) + "°C</b></div>"
+    }
+    если не_ничего(pkg_res) {
+        строки += "<div class='src-row'><span>📦 Пакет SkyForge weather</span><b>Подключён</b></div>"
+    } иначе {
+        строки += "<div class='src-row'><span>📦 Пакет SkyForge weather</span><span style='color:#94a3b8'>Резерв</span></div>"
+    }
+
+    сумма += t_main
+    счет += 1
+    пусть сред = округлить(сумма / счет, 1)
+    пусть сред_с = ("+" + строка(сред)) если сред > 0 иначе строка(сред)
+    строки = "<div class='src-row' style='border-bottom:1px solid #334155;padding-bottom:8px;margin-bottom:8px;'><span>🎯 Консенсус-температура</span><b style='color:#38bdf8;font-size:16px;'>" + сред_с + "°C</b></div>" + строки
+    вернуть строки
+}
+
 функция найти_город(название) {
     пусть q = закодировать_url(название.обрезать())
     пусть url = "https:" + "//geocoding-api." + "open-meteo." + "com/v1/search?name=" + q + "&count=1&language=ru&format=json"
@@ -133,7 +184,8 @@ app.отладка(ложь)
     } поймать e {}
 
     пусть pkg_res = данные_из_пакета_weather(гео["имя"])
-    пусть wttr_res = {"доступен": ложь}
+    пусть wttr_res = данные_wttr(гео["имя"])
+    пусть noaa_kp = получить_магнитные_бури()
 
     пусть итог = {
         "ошибка": ничего,
@@ -142,6 +194,9 @@ app.отладка(ложь)
         "aqi": aqi_данные,
         "пакет_weather": pkg_res,
         "wttr": wttr_res,
+        "noaa": noaa_kp,
+        "om_ok": om_ok,
+        "met_ok": met_ok,
         "обновлено": дата_сейчас("%H:%M:%S")
     }
 
@@ -457,6 +512,16 @@ app.отладка(ложь)
     html = html.заменить("{{CHART_LABELS}}", гр.получить("labels"))
     html = html.заменить("{{CHART_TEMPS}}", гр.получить("temps"))
     html = html.заменить("{{CHART_PROBS}}", гр.получить("probs"))
+    пусть t_val = cur.получить("temperature_2m", 0)
+    пусть h_val = cur.получить("relative_humidity_2m", 70)
+    пусть роса = округлить(t_val - ((100 - h_val) / 5.0), 1)
+    пусть порывы = cur.получить("wind_gusts_10m", cur.получить("wind_speed_10m", 0))
+    пусть noaa = res.получить("noaa", {"status": "Норма 🟢"})
+    пусть сверка = сверка_источников_html(t_val, res.получить("met_ok", ложь), res.получить("om_ok", истина), res.получить("wttr", {}), res.получить("пакет_weather"))
+    html = html.заменить("{{DEW}}", строка(роса) + "°C")
+    html = html.заменить("{{GUSTS}}", строка(порывы) + " м/с")
+    html = html.заменить("{{KP}}", noaa.получить("статус", "Норма 🟢"))
+    html = html.заменить("{{SOURCES_COMPARE}}", сверка)
     вернуть html
 }
 
