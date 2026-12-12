@@ -1,0 +1,330 @@
+<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SkyWeather — {{CITY}} ({{TEMP}}°)</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js">
+// Регистрация Service Worker для работы как мобильное приложение
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+
+// Перехват системного окна установки приложения на Android / Chrome
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredPrompt = e;
+  const box = document.getElementById('inst-box');
+  if (box) box.style.display = 'flex';
+});
+
+function installApp() {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  deferredPrompt.userChoice.then(() => {
+    deferredPrompt = null;
+    document.getElementById('inst-box').style.display = 'none';
+  });
+}
+
+// Переключение экранов на телефоне (нижнее меню)
+function mobTab(tab, btn) {
+  document.querySelectorAll('.mob-tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const g2s = document.querySelectorAll('.g2');
+  const idxGrid = document.querySelector('.idx-grid');
+  const chartCard = document.getElementById('weather-chart') ? document.getElementById('weather-chart').closest('.cd') : null;
+  const topHero = g2s[0] ? g2s[0].children[0] : null;
+  const topAdvice = g2s[0] ? g2s[0].children[1] : null;
+  const botDaily = g2s[1] ? g2s[1].children[0] : null;
+  const botRadar = g2s[1] ? g2s[1].children[1] : null;
+
+  [topHero, topAdvice, idxGrid, chartCard, botDaily, botRadar].forEach(el => {
+    if (el) el.classList.add('mob-hide');
+  });
+
+  if (tab === 'home') {
+    [topHero, topAdvice, idxGrid].forEach(el => el && el.classList.remove('mob-hide'));
+  } else if (tab === 'hourly') {
+    if (chartCard) chartCard.classList.remove('mob-hide');
+  } else if (tab === 'daily') {
+    if (botDaily) botDaily.classList.remove('mob-hide');
+  } else if (tab === 'radar') {
+    if (botRadar) {
+      botRadar.classList.remove('mob-hide');
+      setTimeout(() => map.invalidateSize(), 150);
+    }
+  }
+}
+
+</script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,sans-serif;background:#070d19;color:#f1f5f9;padding:20px}
+.w{max-width:1160px;margin:0 auto}.hd{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.logo{font-size:24px;font-weight:800}.logo span{color:#38bdf8}
+.sb{display:flex;gap:8px}.sb input{padding:10px 14px;border-radius:10px;border:1px solid #334155;background:#0f172a;color:#fff}
+.sb button,.bt{padding:10px 16px;border-radius:10px;border:none;background:#38bdf8;color:#070d19;font-weight:700;cursor:pointer}
+.bt{background:#1e293b;color:#38bdf8;border:1px solid #38bdf8;font-size:13px}
+.qc{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}.qc a{color:#94a3b8;text-decoration:none;font-size:13px;padding:5px 12px;background:#111c33;border-radius:99px}
+.g2{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;margin-bottom:16px}@media(max-width:850px){.g2{grid-template-columns:1fr}}
+.cd{background:#111c33;border:1px solid #1e293b;border-radius:16px;padding:20px}
+.tb{display:flex;align-items:center;gap:16px;margin:14px 0}.th{font-size:60px;font-weight:800}
+.mt{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.m{background:#0b1324;padding:10px;border-radius:10px}
+.ml{font-size:12px;color:#94a3b8}.mv{font-size:15px;font-weight:700;margin-top:3px}
+.advice-card{background:#0b1324;padding:12px;border-radius:10px;margin-bottom:8px}.advice-card p{font-size:13px;color:#94a3b8;margin-top:4px}
+.hourly-scroll{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px}
+.hour-card{min-width:80px;background:#0b1324;padding:10px 6px;border-radius:10px;text-align:center;flex-shrink:0}
+.day-row{display:grid;grid-template-columns:75px 1.4fr 60px 70px 85px;padding:9px 0;border-bottom:1px solid #1e293b;font-size:14px}
+
+.base-dark-tiles { filter: invert(100%) hue-rotate(195deg) brightness(72%) contrast(115%) saturate(65%); }
+.map-wrap { position: relative; border-radius: 14px; overflow: hidden; border: 1px solid #1e293b; margin-top: 10px; }
+#map { height: 400px; width: 100%; background: #0b1324; margin-top: 0; border-radius: 0; }
+.map-tabs { position: absolute; top: 12px; left: 54px; z-index: 1000; display: flex; gap: 6px; background: rgba(15,23,42,0.88); backdrop-filter: blur(8px); padding: 4px; border-radius: 12px; border: 1px solid rgba(148,163,184,0.2); }
+.map-tab { background: transparent; color: #cbd5e1; border: none; padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; transition: 0.15s; }
+.map-tab.active { background: #38bdf8; color: #070d19; }
+.city-pin { background: rgba(15,23,42,0.92); color: #fff; border: 1px solid rgba(255,255,255,0.25); border-radius: 99px; padding: 4px 10px; font-weight: 700; font-size: 13px; white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,0.5); display: inline-flex; align-items: center; gap: 4px; transform: translate(-50%, -120%); }
+.pin-dot { width: 12px; height: 12px; background: #ef4444; border: 2px solid #fff; border-radius: 50%; margin: -6px auto 0; box-shadow: 0 0 8px rgba(239,68,68,0.8); }
+.timeline-bar { background: rgba(15,23,42,0.94); padding: 10px 14px; display: flex; align-items: center; gap: 12px; border-top: 1px solid #1e293b; }
+.tl-track { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.tl-labels { display: flex; justify-content: space-between; font-size: 11px; color: #94a3b8; }
+.tl-now { color: #f87171; font-weight: 700; }
+input[type=range].tl-slider { width: 100%; accent-color: #fbbf24; cursor: pointer; height: 4px; }
+
+#map{height:340px;border-radius:12px;margin-top:10px}.rc{display:flex;gap:8px;align-items:center;margin-top:10px}
+.storm-banner{background:rgba(239,68,68,.2);border:1px solid rgba(248,113,113,.45);color:#fecaca;padding:12px 16px;border-radius:12px;margin-bottom:16px;font-weight:600;font-size:14px}.idx-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:16px}@media(max-width:900px){.idx-grid{grid-template-columns:repeat(2,1fr)}}.idx-card{background:#111c33;border:1px solid #1e293b;border-radius:14px;padding:12px;display:flex;align-items:center;gap:10px}.idx-ic{font-size:24px}.act-btns{display:flex;gap:8px;flex-wrap:wrap}.icon-btn{background:#1e293b;color:#e2e8f0;border:1px solid #334155;padding:8px 12px;border-radius:10px;cursor:pointer;font-size:13px;font-weight:600}.icon-btn:hover{border-color:#38bdf8;color:#38bdf8}#weather-chart{width:100%;height:140px;display:block;margin-bottom:12px}
+
+.mob-nav { display: none; }
+.install-banner { display: none; background: linear-gradient(90deg, #0284c7, #38bdf8); color: #070d19; padding: 10px 14px; border-radius: 12px; margin-bottom: 14px; font-weight: 700; font-size: 13px; justify-content: space-between; align-items: center; }
+.install-banner button { background: #070d19; color: #fff; border: none; padding: 6px 12px; border-radius: 8px; font-weight: 700; cursor: pointer; }
+@media (max-width: 768px) {
+  body { padding: 12px 12px 84px 12px; }
+  .hd { gap: 8px; }
+  .sb { width: 100%; }
+  .sb input { flex: 1; }
+  #map { height: 62vh !important; }
+  .mob-nav {
+    display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: 2000;
+    background: rgba(11, 19, 36, 0.96); backdrop-filter: blur(12px);
+    border-top: 1px solid #1e293b; padding: 8px 4px; justify-content: space-around;
+  }
+  .mob-tab {
+    background: none; border: none; color: #94a3b8; font-size: 11px; font-weight: 600;
+    display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; padding: 4px 10px;
+  }
+  .mob-tab span { font-size: 20px; }
+  .mob-tab.active { color: #38bdf8; }
+  .mob-hide { display: none !important; }
+}
+
+</style><link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#070d19"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" href="/icon.svg">
+</head><body><div class="w">
+<div class="hd"><div class="logo">⛈️ Sky<span>Weather</span></div>
+<div class="act-btns"><button type="button" class="icon-btn" onclick="locateMe()">📍 Рядом</button><button type="button" class="icon-btn" onclick="toggleFav('{{CITY}}')" id="fav-btn">⭐ В избранное</button><button type="button" class="icon-btn" onclick="shareWeather()">📤 Поделиться</button></div><form class="sb" action="/"><input name="city" value="{{CITY}}" placeholder="Город..."><button>Найти</button></form></div>
+<div class="install-banner" id="inst-box"><span>📲 Установить SkyWeather на телефон</span><button onclick="installApp()">Установить</button></div>
+<div class="qc" id="fav-bar"></div>
+{{ALERT}}
+<div class="qc"><a href="/?city=Санкт-Петербург">Санкт-Петербург</a><a href="/?city=Москва">Москва</a><a href="/?city=Казань">Казань</a><a href="/?city=Сочи">Сочи</a><a href="/?city=Новосибирск">Новосибирск</a></div>
+<div class="g2"><div class="cd"><div style="display:flex;justify-content:space-between"><div><h2>{{CITY}}</h2><div class="ml">{{SUB}}</div></div><div class="ml">🌅 {{SUNR}}<br>🌇 {{SUNS}}</div></div>
+<div class="tb"><div style="font-size:56px">{{ICON}}</div><div class="th">{{TEMP}}°</div><div><b>{{DESC}}</b><div class="ml">Ощущается {{FEELS}}°C</div></div></div>
+<div class="mt"><div class="m"><div class="ml">💨 Ветер</div><div class="mv">{{WIND}}</div></div><div class="m"><div class="ml">💧 Влажность</div><div class="mv">{{HUM}}%</div></div><div class="m"><div class="ml">🌡 Давление</div><div class="mv">{{PRES}} мм</div></div>
+<div class="m"><div class="ml">☁️ Облачность</div><div class="mv">{{CLD}}%</div></div><div class="m"><div class="ml">☀️ Макс. УФ</div><div class="mv">{{UV}}</div></div><div class="m"><div class="ml">🌬 Воздух</div><div class="mv">{{AQI}}</div></div></div></div>
+<div class="cd"><h3 style="margin-bottom:12px">🧠 Рекомендации</h3>{{ADVICE}}</div></div>
+<div class="idx-grid">{{INDEXES}}</div>
+<div class="cd" style="margin-bottom:16px"><h3 style="margin-bottom:12px">📈 График температуры и осадков (24 часа)</h3><canvas id="weather-chart"></canvas><div class="hourly-scroll">{{HOURLY}}</div></div>
+<div class="g2"><div class="cd"><h3 style="margin-bottom:10px">📅 На 7 дней</h3>{{DAILY}}</div>
+<div class="cd"><h3>📡 Карта дождя и снега</h3><div class="map-wrap">
+  <div class="map-tabs">
+    <button class="map-tab active" onclick="setLayer('radar', this)">🌧 Осадки</button>
+    <button class="map-tab" onclick="setLayer('grid_temp', this)">🌡 Температура</button>
+    <button class="map-tab" onclick="setLayer('grid_wind', this)">💨 Ветер</button>
+    <button class="map-tab" onclick="setLayer('grid_snow', this)">❄️ Снег</button>
+  </div>
+  <div id="map"></div>
+  <div class="timeline-bar">
+    <button class="bt" id="pb" onclick="pl()" style="padding:6px 12px;border-radius:99px;">▶</button>
+    <div class="tl-track">
+      <div class="tl-labels" id="tl-labels"><span>Загрузка радара...</span></div>
+      <input type="range" class="tl-slider" id="tl-slider" min="0" max="0" value="0" oninput="scrub(this.value)">
+    </div>
+    <span class="ml" id="rt" style="min-width:95px;text-align:right;color:#e2e8f0;font-weight:600;">--:--</span>
+  </div>
+</div></div></div>
+</div><script>
+const LAT = {{LAT}}, LON = {{LON}};
+const map = L.map('map', {zoomControl: true}).setView([LAT, LON], 8);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 18, className: 'base-dark-tiles'}).addTo(map);
+
+const pinIcon = L.divIcon({
+  className: '',
+  html: '<div class="city-pin">{{TEMP}}° {{ICON}}</div><div class="pin-dot"></div>',
+  iconSize: [0, 0]
+});
+L.marker([LAT, LON], {icon: pinIcon, zIndexOffset: 1000}).addTo(map);
+
+let frames = [], radarLayers = [], gridMarkers = [], ix = 0, tm = null, pastCount = 0, activeMode = 'radar';
+
+fetch('https://api.rainviewer.com/public/weather-maps.json').then(r => r.json()).then(d => {
+  const past = (d.radar && d.radar.past) || [];
+  const nowcast = (d.radar && d.radar.nowcast) || [];
+  pastCount = past.length;
+  frames = past.concat(nowcast).sort((a, b) => a.time - b.time);
+
+  radarLayers = frames.map(f => {
+    const l = L.tileLayer('https://tilecache.rainviewer.com' + f.path + '/256/{z}/{x}/{y}/2/1_1.png', {
+      opacity: 0, maxNativeZoom: 7, maxZoom: 18, zIndex: 20
+    });
+    l.addTo(map);
+    return l;
+  });
+
+  const slider = document.getElementById('tl-slider');
+  slider.max = Math.max(0, frames.length - 1);
+  renderTimelineLabels();
+  if (frames.length) sf(Math.max(0, pastCount - 1));
+}).catch(() => document.getElementById('rt').innerText = 'Радар недоступен');
+
+function renderTimelineLabels() {
+  const box = document.getElementById('tl-labels');
+  if (!frames.length) return;
+  box.innerHTML = frames.map((f, idx) => {
+    const d = new Date(f.time * 1000);
+    const t = String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+    if (idx === pastCount - 1) return '<span class="tl-now">Сейчас</span>';
+    if (idx % 2 === 0) return '<span>' + t + '</span>';
+    return '<span></span>';
+  }).join('');
+}
+
+function sf(i) {
+  if (!frames.length) return;
+  const next = (i + frames.length) % frames.length;
+  if (radarLayers[ix]) radarLayers[ix].setOpacity(0);
+  ix = next;
+  if (activeMode === 'radar' && radarLayers[ix]) radarLayers[ix].setOpacity(0.75);
+  document.getElementById('tl-slider').value = ix;
+
+  const f = frames[ix];
+  const d = new Date(f.time * 1000);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const status = (ix === pastCount - 1) ? 'Сейчас' : (ix < pastCount ? 'Архив' : 'Прогноз');
+  document.getElementById('rt').innerText = status + ' · ' + hh + ':' + mm;
+}
+
+function scrub(val) {
+  if (tm) { clearTimeout(tm); tm = null; document.getElementById('pb').innerText = '▶'; }
+  sf(parseInt(val));
+}
+
+function tick() {
+  sf(ix + 1);
+  tm = setTimeout(tick, (ix === frames.length - 1) ? 1400 : 700);
+}
+
+function pl() {
+  if (tm) { clearTimeout(tm); tm = null; document.getElementById('pb').innerText = '▶'; }
+  else { document.getElementById('pb').innerText = '⏸'; tick(); }
+}
+
+async function loadGrid(mode) {
+  gridMarkers.forEach(m => map.removeLayer(m));
+  gridMarkers = [];
+  const offsets = [
+    [-0.25,-0.45],[-0.25,0],[-0.25,0.45],
+    [0,-0.45],[0,0.45],
+    [0.25,-0.45],[0.25,0],[0.25,0.45]
+  ];
+  const lats = offsets.map(o => (LAT + o[0]).toFixed(2)).join(',');
+  const lons = offsets.map(o => (LON + o[1]).toFixed(2)).join(',');
+  const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lats + '&longitude=' + lons + '&current=temperature_2m,wind_speed_10m,wind_direction_10m,snow_depth&wind_speed_unit=ms';
+  const res = await fetch(url).then(r => r.json());
+  const list = Array.isArray(res) ? res : [res];
+  list.forEach(pt => {
+    let label = '';
+    if (mode === 'grid_temp') {
+      const t = Math.round(pt.current.temperature_2m);
+      label = '🌡 ' + (t > 0 ? '+' + t : t) + '°';
+    } else if (mode === 'grid_wind') {
+      const w = pt.current.wind_speed_10m;
+      const deg = pt.current.wind_direction_10m;
+      label = '<span style="display:inline-block;transform:rotate(' + deg + 'deg)">↓</span> ' + w + ' м/с';
+    } else {
+      const cm = Math.round((pt.current.snow_depth || 0) * 100);
+      label = '❄️ ' + cm + ' см';
+    }
+    const ic = L.divIcon({
+      className: '',
+      html: '<div style="background:rgba(15,23,42,0.9);color:#38bdf8;border:1px solid rgba(56,189,248,0.45);padding:3px 8px;border-radius:8px;font-size:12px;font-weight:700;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,0.5);">' + label + '</div>'
+    });
+    gridMarkers.push(L.marker([pt.latitude, pt.longitude], {icon: ic}).addTo(map));
+  });
+}
+
+function setLayer(mode, btn) {
+  document.querySelectorAll('.map-tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  activeMode = mode;
+  if (mode === 'radar') {
+    gridMarkers.forEach(m => map.removeLayer(m));
+    if (radarLayers[ix]) radarLayers[ix].setOpacity(0.75);
+  } else {
+    if (radarLayers[ix]) radarLayers[ix].setOpacity(0);
+    loadGrid(mode);
+  }
+}
+
+// Регистрация Service Worker для работы как мобильное приложение
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+
+// Перехват системного окна установки приложения на Android / Chrome
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredPrompt = e;
+  const box = document.getElementById('inst-box');
+  if (box) box.style.display = 'flex';
+});
+
+function installApp() {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  deferredPrompt.userChoice.then(() => {
+    deferredPrompt = null;
+    document.getElementById('inst-box').style.display = 'none';
+  });
+}
+
+// Переключение экранов на телефоне (нижнее меню)
+function mobTab(tab, btn) {
+  document.querySelectorAll('.mob-tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const g2s = document.querySelectorAll('.g2');
+  const idxGrid = document.querySelector('.idx-grid');
+  const chartCard = document.getElementById('weather-chart') ? document.getElementById('weather-chart').closest('.cd') : null;
+  const topHero = g2s[0] ? g2s[0].children[0] : null;
+  const topAdvice = g2s[0] ? g2s[0].children[1] : null;
+  const botDaily = g2s[1] ? g2s[1].children[0] : null;
+  const botRadar = g2s[1] ? g2s[1].children[1] : null;
+
+  [topHero, topAdvice, idxGrid, chartCard, botDaily, botRadar].forEach(el => {
+    if (el) el.classList.add('mob-hide');
+  });
+
+  if (tab === 'home') {
+    [topHero, topAdvice, idxGrid].forEach(el => el && el.classList.remove('mob-hide'));
+  } else if (tab === 'hourly') {
+    if (chartCard) chartCard.classList.remove('mob-hide');
+  } else if (tab === 'daily') {
+    if (botDaily) botDaily.classList.remove('mob-hide');
+  } else if (tab === 'radar') {
+    if (botRadar) {
+      botRadar.classList.remove('mob-hide');
+      setTimeout(() => map.invalidateSize(), 150);
+    }
+  }
+}
+
+</script>
+</body></html>
