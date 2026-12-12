@@ -111,9 +111,6 @@ async function compareCity() {
       });
     }
   });
-}
-
-
 async function pushSwAlert(title, body) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   try {
@@ -251,7 +248,7 @@ input[type=range].tl-slider { width: 100%; accent-color: #fbbf24; cursor: pointe
 .cmp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
 .cmp-box { background: #0b1324; padding: 14px; border-radius: 12px; border: 1px solid #1e293b; }
 
-</style><link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#070d19"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" href="/icon.svg">
+</style><link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#070d19"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" href="/icon.svg">
 </head><body><div class="w">
 <div class="hd"><div class="logo">⛈️ Sky<span>Weather</span></div>
 <div class="act-btns"><button type="button" class="icon-btn" onclick="locateMe()">📍 Рядом</button><button type="button" class="icon-btn" onclick="toggleFav('{{CITY}}')" id="fav-btn">⭐ В избранное</button><button type="button" class="icon-btn" onclick="enableAlerts()" id="alert-btn">🔔 Уведомления</button>
