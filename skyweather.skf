@@ -828,11 +828,25 @@ app.маршрут("/api/map-future", "GET", функция(з) {
 })
 
 
+// ============================================================================
+// ПРОКСИ РАДАРА RAINVIEWER ЧЕРЕЗ RENDER С СЕРВЕРНЫМ КЭШИРОВАНИЕМ
+// ============================================================================
+
+пусть КЭШ_РАДАР_JSON = {"ts": 0, "data": ""}
+пусть КЭШ_ТАЙЛОВ = {}
+
 app.маршрут("/api/rv-maps", "GET", функция(з) {
+    пусть тс = сейчас()
+    если (тс - КЭШ_РАДАР_JSON.получить("ts", 0)) < 300 и КЭШ_РАДАР_JSON.получить("data", "") != "" {
+        вернуть app.сырой_ответ(200, "application/json", КЭШ_РАДАР_JSON.получить("data"))
+    }
     попробовать {
         пусть req = urllib_req.request.Request("https://api.rainviewer.com/public/weather-maps.json", headers={"User-Agent": "Mozilla/5.0"})
         пусть resp = urllib_req.request.urlopen(req, timeout=8)
-        вернуть app.сырой_ответ(200, "application/json", resp.read().decode("utf-8"))
+        пусть txt = resp.read().decode("utf-8")
+        КЭШ_РАДАР_JSON["ts"] = тс
+        КЭШ_РАДАР_JSON["data"] = txt
+        вернуть app.сырой_ответ(200, "application/json", txt)
     } поймать e {
         вернуть app.json_ответ({"radar": {"past": [], "nowcast": []}}, 200)
     }
@@ -841,8 +855,22 @@ app.маршрут("/api/rv-maps", "GET", функция(з) {
 app.маршрут("/api/rv-tile", "GET", функция(з) {
     пусть p = з.получить("параметры").получить("p", "")
     если p == "" { вернуть app.сырой_ответ(404, "text/plain", "not found") }
+    если КЭШ_ТАЙЛОВ.содержит_ключ(p) {
+        вернуть app.сырой_ответ(200, "image/png", КЭШ_ТАЙЛОВ.получить(p))
+    }
     попробовать {
         пусть req = urllib_req.request.Request("https://tilecache.rainviewer.com" + p, headers={"User-Agent": "Mozilla/5.0"})
+        пусть resp = urllib_req.request.urlopen(req, timeout=8)
+        пусть img = resp.read()
+        если КЭШ_ТАЙЛОВ.длина() > 400 {
+            КЭШ_ТАЙЛОВ.очистить()
+        }
+        КЭШ_ТАЙЛОВ[p] = img
+        вернуть app.сырой_ответ(200, "image/png", img)
+    } поймать e {
+        вернуть app.сырой_ответ(404, "text/plain", "tile err")
+    }
+})
         пусть resp = urllib_req.request.urlopen(req, timeout=8)
         вернуть app.сырой_ответ(200, "image/png", resp.read())
     } поймать e {
