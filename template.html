@@ -635,6 +635,7 @@
       }
     }
   .radar-smooth{filter:blur(1.6px) saturate(135%);}
+.leaflet-tile-pane .leaflet-layer:nth-child(n+2){filter:blur(2px) saturate(140%) contrast(115%);}.city-pin{display:inline-flex!important;align-items:center;gap:5px;width:max-content!important;}
 </style>
 </head>
 <body>
@@ -852,7 +853,7 @@
       pastCount = past.length;
       frames = past.concat(nowcast).sort((a, b) => a.time - b.time);
       radarLayers = frames.map(f => {
-        const l = L.tileLayer('/api/rv-tile?p=' + encodeURIComponent(f.path + '/256/{z}/{x}/{y}/2/1_1.png'), { opacity: 0, maxNativeZoom: 7, maxZoom: 18, zIndex: 20 });
+        const l = L.tileLayer('/api/rv-tile?p=' + encodeURIComponent(f.path + '/256/{z}/{x}/{y}/4/1_1.png'), { opacity: 0, maxNativeZoom: 7, maxZoom: 18, zIndex: 20 });
         l.addTo(map);
         return l;
       });
