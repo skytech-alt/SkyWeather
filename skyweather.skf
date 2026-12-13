@@ -49,35 +49,91 @@ app.отладка(ложь)
     вернуть {"kp": 2, "статус": "Норма 🟢 (Kp 2)"}
 }
 
-функция сверка_источников_html(t_main, met_ok, om_ok, wttr_res, pkg_res) {
+
+функция данные_аэропорта_metar(lat, lon) {
+    попробовать {
+        пусть dlat = дробное(lat)
+        пусть dlon = дробное(lon)
+        пусть bbox = строка(округлить(dlat - 0.6, 2)) + "," + строка(округлить(dlon - 0.8, 2)) + "," + строка(округлить(dlat + 0.6, 2)) + "," + строка(округлить(dlon + 0.8, 2))
+        пусть url = "https://aviationweather.gov/api/data/metar?format=json&bbox=" + bbox
+        пусть req = urllib_req.request.Request(url, headers={"User-Agent": "SkyWeather/1.0"})
+        пусть resp = urllib_req.request.urlopen(req, timeout=6)
+        пусть arr = py_json.loads(resp.read().decode("utf-8"))
+        если arr.длина() > 0 {
+            пусть st = arr[0]
+            если st.содержит_ключ("temp") и не_ничего(st.получить("temp")) {
+                вернуть {
+                    "доступен": истина,
+                    "код": st.получить("icaoId", "METAR"),
+                    "темп": дробное(st.получить("temp"))
+                }
+            }
+        }
+    } поймать e {}
+    вернуть {"доступен": ложь}
+}
+
+функция данные_7timer(lat, lon) {
+    попробовать {
+        пусть url = "https://www.7timer.info/bin/api.pl?product=civil&output=json&lon=" + строка(lon) + "&lat=" + строка(lat)
+        пусть req = urllib_req.request.Request(url, headers={"User-Agent": "SkyWeather/1.0"})
+        пусть resp = urllib_req.request.urlopen(req, timeout=6)
+        пусть raw = py_json.loads(resp.read().decode("utf-8"))
+        пусть ds = raw.получить("dataseries", [])
+        если ds.длина() > 0 {
+            вернуть {
+                "доступен": истина,
+                "темп": дробное(ds[0].получить("temp2m", 0))
+            }
+        }
+    } поймать e {}
+    вернуть {"доступен": ложь}
+}
+
+функция сверка_источников_html(t_main, met_ok, om_ok, wttr_res, metar_res, t7_res, pkg_res) {
     пусть строки = ""
-    пусть сумма = 0
+    пусть сумма = 0.0
     пусть счет = 0
 
     если met_ok {
-        строки += "<div class='src-row'><span>🇳🇴 MET Norway (Yr.no)</span><b>Активен</b></div>"
+        пусть mt = форм_темп(t_main)
+        строки += "<div class='src-row'><span>🇳🇴 MET Norway (Yr.no)</span><b>" + mt + "°C</b></div>"
+        сумма += дробное(t_main)
+        счет += 1
     }
-    если om_ok {
-        строки += "<div class='src-row'><span>🇪🇺 Open-Meteo (ECMWF/GFS)</span><b>Активен</b></div>"
+    если metar_res.получить("доступен", ложь) {
+        пусть at = дробное(metar_res.получить("темп", t_main))
+        пусть at_s = форм_темп(at)
+        строки += "<div class='src-row'><span>✈️ Аэропорт METAR (" + metar_res.получить("код", "ICAO") + ")</span><b>" + at_s + "°C</b></div>"
+        сумма += at
+        счет += 1
     }
     если wttr_res.получить("доступен", ложь) {
         пусть wt = дробное(wttr_res.получить("темп", t_main))
+        пусть wt_s = форм_темп(wt)
+        строки += "<div class='src-row'><span>🌐 wttr.in (Метеостанции)</span><b>" + wt_s + "°C</b></div>"
         сумма += wt
         счет += 1
-        строки += "<div class='src-row'><span>🌐 wttr.in (METAR)</span><b>" + строка(wt) + "°C</b></div>"
+    }
+    если t7_res.получить("доступен", ложь) {
+        пусть st = дробное(t7_res.получить("темп", t_main))
+        пусть st_s = форм_темп(st)
+        строки += "<div class='src-row'><span>🛰 7Timer! (GFS модель)</span><b>" + st_s + "°C</b></div>"
+        сумма += st
+        счет += 1
     }
     если не_ничего(pkg_res) {
-        строки += "<div class='src-row'><span>📦 Пакет SkyForge weather</span><b>Подключён</b></div>"
-    } иначе {
-        строки += "<div class='src-row'><span>📦 Пакет SkyForge weather</span><span style='color:#94a3b8'>Резерв</span></div>"
+        строки += "<div class='src-row'><span>📦 Пакет SkyForge weather</span><b>Активен</b></div>"
     }
 
-    сумма += t_main
-    счет += 1
+    если счет == 0 {
+        сумма = дробное(t_main)
+        счет = 1
+    }
     пусть сред = округлить(сумма / счет, 1)
     пусть сред_с = строка(сред)
     если сред > 0 { сред_с = "+" + сред_с }
-    строки = "<div class='src-row' style='border-bottom:1px solid #334155;padding-bottom:8px;margin-bottom:8px;'><span>🎯 Консенсус-температура</span><b style='color:#38bdf8;font-size:16px;'>" + сред_с + "°C</b></div>" + строки
+    строки = "<div class='src-row' style='border-bottom:1px solid #334155;padding-bottom:8px;margin-bottom:8px;'><span>🎯 Консенсус по " + строка(счет) + " источникам</span><b style='color:#38bdf8;font-size:16px;'>" + сред_с + "°C</b></div>" + строки
     вернуть строки
 }
 
@@ -336,6 +392,8 @@ app.отладка(ложь)
         "aqi": aqi_данные,
         "пакет_weather": pkg_res,
         "wttr": wttr_res,
+        "metar": metar_res,
+        "t7": t7_res,
         "noaa": noaa_kp,
         "om_ok": om_ok,
         "met_ok": met_ok,
@@ -696,7 +754,7 @@ app.отладка(ложь)
     пусть роса = округлить(t_val - ((100 - h_val) / 5.0), 1)
     пусть порывы = cur.получить("wind_gusts_10m", cur.получить("wind_speed_10m", 0))
     пусть noaa = res.получить("noaa", {"status": "Норма 🟢"})
-    пусть сверка = сверка_источников_html(t_val, res.получить("met_ok", ложь), res.получить("om_ok", истина), res.получить("wttr", {}), res.получить("пакет_weather"))
+    пусть сверка = сверка_источников_html(t_val, res.получить("met_ok", ложь), res.получить("om_ok", истина), res.получить("wttr", {}), res.получить("metar", {}), res.получить("t7", {}), res.получить("пакет_weather"))
     html = html.заменить("{{DEW}}", строка(роса) + "°C")
     html = html.заменить("{{GUSTS}}", строка(порывы) + " м/с")
     html = html.заменить("{{KP}}", noaa.получить("статус", "Норма 🟢"))
