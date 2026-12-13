@@ -621,6 +621,7 @@
         <button type="button" class="icon-btn" onclick="locateMe()">📍 Рядом</button>
         <button type="button" class="icon-btn" id="fav-btn" onclick="toggleFav('{{CITY}}')">⭐ В избранное</button>
         <button type="button" class="icon-btn" id="alert-btn" onclick="enableAlerts()">🔔 Уведомления</button>
+      <button type="button" class="icon-btn" onclick="testServerPush()" title="Проверить серверный Web Push">⚡ Тест пуша</button>
         <button type="button" class="icon-btn" onclick="shareWeather()">📤 Поделиться</button>
         <button type="button" class="icon-btn" style="border-color:#38bdf8;color:#38bdf8" onclick="openInstallHelp()">📲 Приложение</button>
       </div>
@@ -1220,6 +1221,24 @@ async function subscribeServerPush(city) {
   } catch (e) {}
 }
 
+
+async function testServerPush() {
+  if (!('Notification' in window)) return alert('Не поддерживается');
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') return alert('Сначала разрешите уведомления');
+  const city = localStorage.getItem('sw_alert_city') || '{{CITY}}';
+  await subscribeServerPush(city);
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription();
+  if (!sub) return alert('Не удалось создать push-подписку');
+  const res = await fetch('/api/push/test', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ city: city, subscription: sub.toJSON() })
+  }).then(r => r.json());
+  if (!res.ok) alert('Ошибка сервера: ' + res.error);
+}
+
 window.enableAlerts = function () {
       if (!('Notification' in window)) return alert('Браузер не поддерживает уведомления');
 
@@ -1239,7 +1258,8 @@ window.enableAlerts = function () {
     if ('Notification' in window && Notification.permission === 'granted' && localStorage.getItem('sw_alert_city')) {
       const btn = document.getElementById('alert-btn');
       if (btn) btn.innerText = '🔔 Включены';
-      checkWeatherNow(false);
+      subscribeServerPush(localStorage.getItem('sw_alert_city'));
+  checkWeatherNow(false);
       setInterval(() => checkWeatherNow(false), 1800000);
     }
   </script>
