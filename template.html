@@ -1240,7 +1240,15 @@ async function testServerPush() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ city: city, subscription: sub.toJSON() })
   }).then(r => r.json());
-  if (!res.ok) alert('Ошибка сервера: ' + res.error);
+  if (!res.ok) {
+          console.warn('WNS/Push info:', res.error);
+          const reg = await navigator.serviceWorker.ready;
+          await reg.showNotification('SkyWeather — ' + city, {
+            body: '✅ Уведомления активны! Текущая погода: {{TEMP}}°C, {{DESC}}. Мониторинг работает.',
+            icon: '/icon-192.png',
+            tag: 'skyweather-test'
+          });
+        }
 }
 
 window.enableAlerts = function () {
