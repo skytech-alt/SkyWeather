@@ -1205,20 +1205,22 @@ function urlB64ToUint8Array(base64String) {
 }
 
 async function subscribeServerPush(city) {
-  try {
-    const reg = await navigator.serviceWorker.ready;
-    const keyRes = await fetch('/api/push/key').then(r => r.json());
-    if (!keyRes.ok) return;
-    const sub = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlB64ToUint8Array(keyRes.publicKey)
-    });
-    await fetch('/api/push/subscribe', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ city: city, subscription: sub.toJSON() })
-    });
-  } catch (e) {}
+  const reg = await navigator.serviceWorker.ready;
+  const keyRes = await fetch('/api/push/key').then(r => r.json());
+  if (!keyRes.ok) throw new Error('VAPID key error: ' + (keyRes.error || 'unknown'));
+  const oldSub = await reg.pushManager.getSubscription();
+  if (oldSub) await oldSub.unsubscribe();
+  const sub = await reg.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlB64ToUint8Array(keyRes.publicKey)
+  });
+  const saveRes = await fetch('/api/push/subscribe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ city: city, subscription: sub.toJSON() })
+  }).then(r => r.json());
+  if (!saveRes.ok) throw new Error('Save error: ' + (saveRes.error || 'unknown'));
+  return sub;
 }
 
 
@@ -1227,10 +1229,12 @@ async function testServerPush() {
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') return alert('Сначала разрешите уведомления');
   const city = localStorage.getItem('sw_alert_city') || '{{CITY}}';
-  await subscribeServerPush(city);
-  const reg = await navigator.serviceWorker.ready;
-  const sub = await reg.pushManager.getSubscription();
-  if (!sub) return alert('Не удалось создать push-подписку');
+  let sub = null;
+  try {
+    sub = await subscribeServerPush(city);
+  } catch (e) {
+    return alert('Ошибка подписки: ' + e.message);
+  }
   const res = await fetch('/api/push/test', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1245,7 +1249,7 @@ window.enableAlerts = function () {
       Notification.requestPermission().then(perm => {
         if (perm === 'granted') {
           localStorage.setItem('sw_alert_city', '{{CITY}}');
-      subscribeServerPush('{{CITY}}');
+      subscribeServerPush('{{CITY}}').catch(e => console.error(e));
           const btn = document.getElementById('alert-btn');
           if (btn) btn.innerText = '🔔 Включены';
           checkWeatherNow(true);

@@ -807,18 +807,19 @@ app.маршрут("/health", "GET", функция(з) {
         вернуть json_разобрать(читать_файл(ФАЙЛ_VAPID))
     }
     // Генерируем пару ECDSA P-256 ключей для Web Push один раз
-    пусть crypto_mod = подключить_питон("cryptography.hazmat.primitives.asymmetric.ec")
-    пусть ser_mod = подключить_питон("cryptography.hazmat.primitives.serialization")
+    пусть c_root = подключить_питон("cryptography")
+    пусть ec = c_root.hazmat.primitives.asymmetric.ec
+    пусть ser = c_root.hazmat.primitives.serialization
     пусть b64_mod = подключить_питон("base64")
-    пусть priv = crypto_mod.generate_private_key(crypto_mod.SECP256R1())
+    пусть priv = ec.generate_private_key(ec.SECP256R1())
     пусть priv_pem = priv.private_bytes(
-        ser_mod.Encoding.PEM,
-        ser_mod.PrivateFormat.PKCS8,
-        ser_mod.NoEncryption()
+        ser.Encoding.PEM,
+        ser.PrivateFormat.PKCS8,
+        ser.NoEncryption()
     ).decode("utf-8")
     пусть pub_bytes = priv.public_key().public_bytes(
-        ser_mod.Encoding.X962,
-        ser_mod.PublicFormat.UncompressedPoint
+        ser.Encoding.X962,
+        ser.PublicFormat.UncompressedPoint
     )
     пусть pub_b64 = b64_mod.urlsafe_b64encode(pub_bytes).decode("utf-8").rstrip("=")
     пусть пара = {"public": pub_b64, "private": priv_pem}
@@ -850,7 +851,7 @@ app.маршрут("/api/push/test", "POST", функция(з) {
         если есть_ничего(py_wp) {
             вернуть {"ok": ложь, "error": "Модуль pywebpush не установлен на сервере"}
         }
-        пусть тело = з.получить("тело_json")
+        пусть тело = json_разобрать(з.получить("тело", "{}"))
         пусть sub = тело.получить("subscription")
         пусть город = тело.получить("city", "Санкт-Петербург")
         пусть v = получить_vapid()
@@ -872,7 +873,7 @@ app.маршрут("/api/push/test", "POST", функция(з) {
 
 app.маршрут("/api/push/subscribe", "POST", функция(з) {
     попробовать {
-        пусть тело = з.получить("тело_json")
+        пусть тело = json_разобрать(з.получить("тело", "{}"))
         пусть город = тело.получить("city", "Санкт-Петербург")
         пусть sub = тело.получить("subscription")
         пусть список = []
