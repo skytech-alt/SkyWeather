@@ -891,79 +891,143 @@
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, className: 'base-dark-tiles' }).addTo(map);
     const pinIcon = L.divIcon({ className: '', html: '<div class="city-pin">{{TEMP}}° {{ICON}}</div><div class="pin-dot"></div>', iconSize: [0, 0] });
     L.marker([LAT, LON], { icon: pinIcon, zIndexOffset: 1000 }).addTo(map);
-
     let isMapFS = false;
     function toggleMapFS() {
       const card = document.getElementById('radar-card');
       isMapFS = !isMapFS;
       card.classList.toggle('map-card-fs', isMapFS);
       document.getElementById('fs-btn').innerText = isMapFS ? '✕ Свернуть' : '⛶ На весь экран';
-      setTimeout(() => map.invalidateSize(), 120);
+      setTimeout(() => { map.invalidateSize(); resizeFx(); }, 120);
     }
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && isMapFS) toggleMapFS(); });
-
-    let frames = [], radarLayers = [], gridMarkers = [], ix = 0, tm = null, pastCount = 0, activeMode = 'radar';
-
-    fetch('https://api.rainviewer.com/public/weather-maps.json').then(r => r.json()).then(d => {
-      const past = (d.radar && d.radar.past) || [];
-      const nowcast = (d.radar && d.radar.nowcast) || [];
-      pastCount = past.length;
-      frames = past.concat(nowcast).sort((a, b) => a.time - b.time);
-      radarLayers = frames.map(f => {
-        const l = L.tileLayer('/api/rv-tile?path=' + encodeURIComponent(f.path) + '&z={z}&x={x}&y={y}', { opacity: 0, maxNativeZoom: 7, maxZoom: 18, zIndex: 20 });
-        l.addTo(map);
-        return l;
-      });
-      const slider = document.getElementById('tl-slider');
-      slider.max = Math.max(0, frames.length - 1);
-      const box = document.getElementById('tl-labels');
-      box.innerHTML = frames.map((f, idx) => {
+    const fxCanvas = document.createElement('canvas');
+    fxCanvas.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:450;';
+    document.getElementById('map').appendChild(fxCanvas);
+    const fxCtx = fxCanvas.getContext('2d');
+    function resizeFx() { const b = document.getElementById('map').getBoundingClientRect(); fxCanvas.width = b.width; fxCanvas.height = b.height; }
+    resizeFx(); window.addEventListener('resize', resizeFx);
+    let radarFrames = [], radarLayers = [], gridPoints = [], timeline = [], nowIdx = 0, ix = 0, tm = null, activeMode = 'radar';
+    const windParts = Array.from({ length: 160 }, () => ({ x: Math.random(), y: Math.random(), age: Math.random() * 80 }));
+    async function initMapEngine() {
+      try {
+        const d = await fetch('/api/rv-maps').then(r => r.json());
+        const past = (d.radar && d.radar.past) || [];
+        const nowcast = (d.radar && d.radar.nowcast) || [];
+        radarFrames = past.concat(nowcast).sort((a, b) => a.time - b.time);
+        radarLayers = radarFrames.map(f => {
+          const l = L.tileLayer('/api/rv-tile?path=' + encodeURIComponent(f.path) + '&z={z}&x={x}&y={y}', { opacity: 0, maxNativeZoom: 7, maxZoom: 18, zIndex: 20 });
+          l.addTo(map); return l;
+        });
+      } catch (e) {}
+      try {
+        const g = await fetch('/api/map-future?lat=' + LAT + '&lon=' + LON).then(r => r.json());
+        if (g.ок && g.точки) gridPoints = g.точки;
+      } catch (e) {}
+      timeline = [];
+      radarFrames.forEach((f, rIdx) => {
         const dt = new Date(f.time * 1000);
-        const t = String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
-        if (idx === pastCount - 1) return '<span class="tl-now">Сейчас</span>';
-        return idx % 2 === 0 ? '<span>' + t + '</span>' : '<span></span>';
+        const lbl = String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
+        timeline.push({ type: 'radar', radarIdx: rIdx, hourIdx: 0, label: lbl, isNow: rIdx === radarFrames.length - 1 });
+      });
+      nowIdx = Math.max(0, timeline.length - 1);
+      const times = (gridPoints[0] && gridPoints[0].times) || [];
+      for (let h = 1; h < times.length; h++) {
+        timeline.push({ type: 'future', radarIdx: -1, hourIdx: h, label: times[h].slice(11, 16), isNow: false });
+      }
+      const slider = document.getElementById('tl-slider');
+      slider.max = Math.max(0, timeline.length - 1);
+      const step = Math.max(1, Math.floor(timeline.length / 7));
+      document.getElementById('tl-labels').innerHTML = timeline.map((it, idx) => {
+        if (it.isNow) return '<span class="tl-now">Сейчас</span>';
+        return idx % step === 0 ? '<span>' + it.label + '</span>' : '';
       }).join('');
-      if (frames.length) sf(Math.max(0, pastCount - 1));
-    }).catch(() => document.getElementById('rt').innerText = 'Радар недоступен (нужен VPN)');
-
+      if (timeline.length) sf(nowIdx);
+    }
     function sf(i) {
-      if (!frames.length) return;
-      const next = (i + frames.length) % frames.length;
-      if (radarLayers[ix]) radarLayers[ix].setOpacity(0);
-      ix = next;
-      if (activeMode === 'radar' && radarLayers[ix]) radarLayers[ix].setOpacity(0.75);
+      if (!timeline.length) return;
+      ix = (i + timeline.length) % timeline.length;
+      const it = timeline[ix];
       document.getElementById('tl-slider').value = ix;
-      const dt = new Date(frames[ix].time * 1000);
-      const st = (ix === pastCount - 1) ? 'Сейчас' : (ix < pastCount ? 'Архив' : 'Прогноз');
-      document.getElementById('rt').innerText = st + ' · ' + String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
+      radarLayers.forEach(l => l.setOpacity(0));
+      if (activeMode === 'radar' && it.type === 'radar' && radarLayers[it.radarIdx]) radarLayers[it.radarIdx].setOpacity(0.78);
+      const prefix = it.isNow ? 'Сейчас' : (it.type === 'radar' ? 'Архив' : 'Прогноз +' + it.hourIdx + 'ч');
+      document.getElementById('rt').innerText = prefix + ' · ' + it.label;
     }
     function scrub(v) { if (tm) { clearTimeout(tm); tm = null; document.getElementById('pb').innerText = '▶'; } sf(parseInt(v)); }
-    function tick() { sf(ix + 1); tm = setTimeout(tick, (ix === frames.length - 1) ? 1400 : 700); }
+    function tick() { sf(ix + 1); tm = setTimeout(tick, (ix === timeline.length - 1) ? 1400 : 650); }
     function pl() { if (tm) { clearTimeout(tm); tm = null; document.getElementById('pb').innerText = '▶'; } else { document.getElementById('pb').innerText = '⏸'; tick(); } }
-
-    async function loadGrid(mode) {
-      gridMarkers.forEach(m => map.removeLayer(m));
-      gridMarkers = [];
-      const offsets = [[-0.25,-0.45],[-0.25,0],[-0.25,0.45],[0,-0.45],[0,0.45],[0.25,-0.45],[0.25,0],[0.25,0.45]];
-      const lats = offsets.map(o => (LAT + o[0]).toFixed(2)).join(',');
-      const lons = offsets.map(o => (LON + o[1]).toFixed(2)).join(',');
-      const res = await fetch('https://api.open-meteo.com/v1/forecast?latitude=' + lats + '&longitude=' + lons + '&current=temperature_2m,wind_speed_10m,wind_direction_10m,snow_depth&wind_speed_unit=ms').then(r => r.json());
-      (Array.isArray(res) ? res : [res]).forEach(pt => {
-        let lbl = '';
-        if (mode === 'grid_temp') { const t = Math.round(pt.current.temperature_2m); lbl = '🌡 ' + (t > 0 ? '+' + t : t) + '°'; }
-        else if (mode === 'grid_wind') { lbl = '↓ ' + pt.current.wind_speed_10m + ' м/с'; }
-        else { lbl = '❄️ ' + Math.round((pt.current.snow_depth || 0) * 100) + ' см'; }
-        const ic = L.divIcon({ className: '', html: '<div class="city-pin">' + lbl + '</div>' });
-        gridMarkers.push(L.marker([pt.latitude, pt.longitude], { icon: ic }).addTo(map));
-      });
+    function setLayer(mode, btn) { document.querySelectorAll('.map-tab').forEach(b => b.classList.remove('active')); btn.classList.add('active'); activeMode = mode; sf(ix); }
+    function renderFx() {
+      const W = fxCanvas.width, H = fxCanvas.height;
+      fxCtx.clearRect(0, 0, W, H);
+      if (timeline.length && gridPoints.length) {
+        const it = timeline[ix];
+        const hIdx = Math.min(it.hourIdx, (gridPoints[0].temps.length || 1) - 1);
+        const rad = Math.max(120, map.getZoom() * 24);
+        if (activeMode === 'radar' && it.type === 'future') {
+          gridPoints.forEach(pt => {
+            const pos = map.latLngToContainerPoint([pt.lat, pt.lon]);
+            const p = pt.probs[hIdx] || 0, code = pt.codes[hIdx] || 0;
+            if (p > 0 || code >= 51) {
+              const snow = code >= 71 && code <= 86;
+              const g = fxCtx.createRadialGradient(pos.x, pos.y, 10, pos.x, pos.y, rad * 1.2);
+              g.addColorStop(0, snow ? 'rgba(186,230,253,0.48)' : 'rgba(14,165,233,0.52)');
+              g.addColorStop(1, 'rgba(0,0,0,0)');
+              fxCtx.fillStyle = g; fxCtx.beginPath(); fxCtx.arc(pos.x, pos.y, rad * 1.2, 0, 6.29); fxCtx.fill();
+            }
+          });
+        } else if (activeMode === 'grid_temp') {
+          gridPoints.forEach(pt => {
+            const pos = map.latLngToContainerPoint([pt.lat, pt.lon]);
+            const t = pt.temps[hIdx] ?? 0;
+            const col = t <= -10 ? 'rgba(37,99,235,0.48)' : (t < 0 ? 'rgba(14,165,233,0.42)' : (t < 12 ? 'rgba(16,185,129,0.40)' : (t < 22 ? 'rgba(245,158,11,0.45)' : 'rgba(239,68,68,0.50)')));
+            const g = fxCtx.createRadialGradient(pos.x, pos.y, 12, pos.x, pos.y, rad * 1.3);
+            g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)');
+            fxCtx.fillStyle = g; fxCtx.beginPath(); fxCtx.arc(pos.x, pos.y, rad * 1.3, 0, 6.29); fxCtx.fill();
+            fxCtx.fillStyle = 'rgba(255,255,255,0.9)'; fxCtx.font = 'bold 12px system-ui'; fxCtx.textAlign = 'center';
+            fxCtx.fillText((t > 0 ? '+' + Math.round(t) : Math.round(t)) + '°', pos.x, pos.y);
+          });
+        } else if (activeMode === 'grid_wind') {
+          const center = gridPoints[Math.floor(gridPoints.length / 2)];
+          const spd = Math.max(1.5, (center.winds[hIdx] || 3) * 0.65);
+          const deg = (center.wdirs && center.wdirs[hIdx] !== undefined) ? center.wdirs[hIdx] : 220;
+          const radAng = ((deg + 180) * Math.PI) / 180;
+          const vx = Math.sin(radAng) * spd, vy = -Math.cos(radAng) * spd;
+          fxCtx.strokeStyle = 'rgba(110, 231, 183, 0.72)'; fxCtx.lineWidth = 1.8;
+          windParts.forEach(p => {
+            const px = p.x * W, py = p.y * H;
+            fxCtx.beginPath(); fxCtx.moveTo(px, py); fxCtx.lineTo(px + vx * 5.5, py + vy * 5.5); fxCtx.stroke();
+            p.x += (vx * 0.0028); p.y += (vy * 0.0028); p.age++;
+            if (p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1 || p.age > 85) { p.x = Math.random(); p.y = Math.random(); p.age = 0; }
+          });
+        } else if (activeMode === 'grid_snow') {
+          gridPoints.forEach(pt => {
+            const pos = map.latLngToContainerPoint([pt.lat, pt.lon]);
+            const t = pt.temps[hIdx] ?? 0, code = pt.codes[hIdx] ?? 0;
+            const isSnow = (code >= 71 && code <= 86) || t <= -1;
+            if (isSnow) {
+              const g = fxCtx.createRadialGradient(pos.x, pos.y, 12, pos.x, pos.y, rad * 1.25);
+              g.addColorStop(0, code >= 71 ? 'rgba(224,242,254,0.62)' : 'rgba(147,197,253,0.32)');
+              g.addColorStop(1, 'rgba(0,0,0,0)');
+              fxCtx.fillStyle = g; fxCtx.beginPath(); fxCtx.arc(pos.x, pos.y, rad * 1.25, 0, 6.29); fxCtx.fill();
+            }
+          });
+        }
+      }
+      requestAnimationFrame(renderFx);
     }
-    function setLayer(mode, btn) {
-      document.querySelectorAll('.map-tab').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      activeMode = mode;
-      if (mode === 'radar') { gridMarkers.forEach(m => map.removeLayer(m)); if (radarLayers[ix]) radarLayers[ix].setOpacity(0.75); }
-      else { if (radarLayers[ix]) radarLayers[ix].setOpacity(0); loadGrid(mode); }
-    }
+    requestAnimationFrame(renderFx);
+    map.on('click', e => {
+      if (!gridPoints.length || !timeline.length) return;
+      let best = gridPoints[0], bd = 1e9;
+      gridPoints.forEach(pt => { const d = Math.hypot(pt.lat - e.latlng.lat, pt.lon - e.latlng.lng); if (d < bd) { bd = d; best = pt; } });
+      const it = timeline[ix], hIdx = Math.min(it.hourIdx, best.temps.length - 1);
+      const t = Math.round(best.temps[hIdx] ?? 0), w = best.winds[hIdx] ?? 0, p = best.probs[hIdx] ?? 0;
+      const ts = t > 0 ? '+' + t : t;
+      const popHtml = '<div style="font-family:system-ui"><b>🕒 ' + it.label + '</b><br><span style="font-size:18px;font-weight:800">' + ts + '°C</span><br>🌧 Осадки: <b>' + p + '%</b><br>💨 Ветер: <b>' + w + ' м/с</b></div>';
+      L.popup().setLatLng(e.latlng).setContent(popHtml).openOn(map);
+    });
+    initMapEngine();
 
     (function drawChart() {
       const c = document.getElementById('weather-chart');
