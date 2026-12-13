@@ -748,6 +748,29 @@ app.маршрут("/api/map-future", "GET", функция(з) {
     вернуть рез
 })
 
+
+app.маршрут("/api/rv-maps", "GET", функция(з) {
+    попробовать {
+        пусть req = urllib_req.request.Request("https://api.rainviewer.com/public/weather-maps.json", headers={"User-Agent": "Mozilla/5.0"})
+        пусть resp = urllib_req.request.urlopen(req, timeout=8)
+        вернуть app.сырой_ответ(200, "application/json", resp.read().decode("utf-8"))
+    } поймать e {
+        вернуть app.json_ответ({"radar": {"past": [], "nowcast": []}}, 200)
+    }
+})
+
+app.маршрут("/api/rv-tile", "GET", функция(з) {
+    пусть p = з.получить("параметры").получить("p", "")
+    если p == "" { вернуть app.сырой_ответ(404, "text/plain", "not found") }
+    попробовать {
+        пусть req = urllib_req.request.Request("https://tilecache.rainviewer.com" + p, headers={"User-Agent": "Mozilla/5.0"})
+        пусть resp = urllib_req.request.urlopen(req, timeout=8)
+        вернуть app.сырой_ответ(200, "image/png", resp.read())
+    } поймать e {
+        вернуть app.сырой_ответ(404, "text/plain", "tile err")
+    }
+})
+
 app.маршрут("/api/weather", "GET", функция(з) {
     пусть город = з["параметры"].получить("city", "Санкт-Петербург")
     пусть данные = получить_метеоданные(город)
@@ -866,7 +889,7 @@ app.маршрут("/api/push/test", "POST", функция(з) {
             subscription_info=sub,
             data=payload,
             vapid_private_key="vapid_private.pem",
-            vapid_claims={"sub": "https://onrender.com"}, content_encoding="aes128gcm"
+            vapid_claims={"sub": "mailto:skyweather.app@gmail.com"}
         )
         вернуть {"ok": истина}
     } поймать e {
@@ -933,7 +956,7 @@ app.маршрут("/api/push/subscribe", "POST", функция(з) {
                             subscription_info=item.получить("sub"),
                             data=payload,
                             vapid_private_key="vapid_private.pem",
-                            vapid_claims={"sub": "https://onrender.com"}, content_encoding="aes128gcm"
+                            vapid_claims={"sub": "mailto:skyweather.app@gmail.com"}
                         )
                         item["last_sent"] = тс
                     }
