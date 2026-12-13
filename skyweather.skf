@@ -821,36 +821,25 @@ app.маршрут("/health", "GET", функция(з) {
 пусть ФАЙЛ_VAPID = "vapid_keys.json"
 
 функция получить_vapid() {
+    пусть py_vapid_mod = подключить_питон("py_vapid")
     пусть env_pub = окружение("VAPID_PUBLIC")
     пусть env_priv = окружение("VAPID_PRIVATE")
     если не_ничего(env_pub) и env_pub != "" и не_ничего(env_priv) и env_priv != "" {
-        пусть pem_txt = env_priv.заменить("\\n", "\n")
-        писать_файл("vapid_private.pem", pem_txt)
-        вернуть {"public": env_pub, "private": "vapid_private.pem"}
+        писать_файл("vapid_private.pem", env_priv.заменить("\\n", "\n"))
+        вернуть {"public": env_pub.обрезать(), "private": "vapid_private.pem"}
     }
-    если py_os.path.exists(ФАЙЛ_VAPID) и py_os.path.exists("vapid_private.pem") {
-        вернуть json_разобрать(читать_файл(ФАЙЛ_VAPID))
+    если py_os.path.exists("vapid_private.pem") и py_os.path.exists("vapid_public.txt") {
+        вернуть {"public": читать_файл("vapid_public.txt").обрезать(), "private": "vapid_private.pem"}
     }
-    // Генерируем пару ECDSA P-256 ключей для Web Push один раз
-    пусть c_root = подключить_питон("cryptography")
-    пусть ec = c_root.hazmat.primitives.asymmetric.ec
-    пусть ser = c_root.hazmat.primitives.serialization
+    пусть v = py_vapid_mod.Vapid()
+    v.generate_keys()
+    v.save_key("vapid_private.pem")
     пусть b64_mod = подключить_питон("base64")
-    пусть priv = ec.generate_private_key(ec.SECP256R1())
-    пусть priv_pem = priv.private_bytes(
-        ser.Encoding.PEM,
-        ser.PrivateFormat.PKCS8,
-        ser.NoEncryption()
-    ).decode("utf-8")
-    пусть pub_bytes = priv.public_key().public_bytes(
-        ser.Encoding.X962,
-        ser.PublicFormat.UncompressedPoint
-    )
-    пусть pub_b64 = b64_mod.urlsafe_b64encode(pub_bytes).decode("utf-8").rstrip("=")
-    писать_файл("vapid_private.pem", priv_pem)
-    пусть пара = {"public": pub_b64, "private": "vapid_private.pem"}
-    писать_файл(ФАЙЛ_VAPID, json_создать(пара))
-    вернуть пара
+    пусть ser_mod = подключить_питон("cryptography").hazmat.primitives.serialization
+    пусть raw_pub = v.public_key.public_bytes(ser_mod.Encoding.X962, ser_mod.PublicFormat.UncompressedPoint)
+    пусть pub_str = b64_mod.urlsafe_b64encode(raw_pub).decode("utf-8").rstrip("=")
+    писать_файл("vapid_public.txt", pub_str)
+    вернуть {"public": pub_str, "private": "vapid_private.pem"}
 }
 
 app.маршрут("/api/push/key", "GET", функция(з) {
@@ -858,7 +847,9 @@ app.маршрут("/api/push/key", "GET", функция(з) {
         пусть v = получить_vapid()
         вернуть {"ok": истина, "publicKey": v.получить("public")}
     } поймать e {
-        вернуть {"ok": ложь, "error": строка(e)}
+        пусть дт = строка(e)
+        попробовать { если не_ничего(e.response) { дт = дт + " | " + строка(e.response.text) } } поймать e2 {}
+        вернуть {"ok": ложь, "error": дт}
     }
 })
 
@@ -868,7 +859,9 @@ app.маршрут("/api/cron-push", "GET", функция(з) {
         рассылка_фоновых_пушей()
         вернуть {"ok": истина, "checked": истина, "time": дата_сейчас("%H:%M:%S")}
     } поймать e {
-        вернуть {"ok": ложь, "error": строка(e)}
+        пусть дт = строка(e)
+        попробовать { если не_ничего(e.response) { дт = дт + " | " + строка(e.response.text) } } поймать e2 {}
+        вернуть {"ok": ложь, "error": дт}
     }
 })
 
@@ -893,7 +886,9 @@ app.маршрут("/api/push/test", "POST", функция(з) {
         )
         вернуть {"ok": истина}
     } поймать e {
-        вернуть {"ok": ложь, "error": строка(e)}
+        пусть дт = строка(e)
+        попробовать { если не_ничего(e.response) { дт = дт + " | " + строка(e.response.text) } } поймать e2 {}
+        вернуть {"ok": ложь, "error": дт}
     }
 })
 
