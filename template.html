@@ -37,6 +37,42 @@
     }
     setInterval(bgBrowserCheck, 1800000); // проверка каждые 30 минут
 
+  
+    let routeLine = null;
+    async function buildRouteWeather() {
+      const f = document.getElementById('rt-from').value.trim();
+      const t = document.getElementById('rt-to').value.trim();
+      const off = document.getElementById('rt-offset').value;
+      if (!f || !t) return alert('Укажите города отправления и назначения');
+      const out = document.getElementById('rt-result');
+      out.innerHTML = '<div class="ml" style="margin-top:12px">⏳ Строим маршрут по трассе и считаем погоду на каждом участке...</div>';
+      try {
+        const d = await fetch('/api/route-weather?from=' + encodeURIComponent(f) + '&to=' + encodeURIComponent(t) + '&offset=' + off).then(r => r.json());
+        if (!d.ok) { out.innerHTML = '<div style="color:#f87171;margin-top:10px">⚠️ ' + d.error + '</div>'; return; }
+
+        out.innerHTML = '<div class="ml" style="margin-top:10px">🛣 Дистанция: <b>' + d.dist_km + ' км</b> · Расчётное время в пути: <b>~' + d.dur_h + ' ч</b></div>' +
+          '<div class="route-grid">' + d.points.map(p => {
+            const isWarn = p.риск.includes('⚠️') || p.риск.includes('❄️') || p.риск.includes('💨');
+            return '<div class="rt-step ' + (isWarn ? 'rt-warn' : '') + '">' +
+              '<div class="ml" style="font-weight:700;color:#38bdf8">' + p.время + ' · ' + p.название + '</div>' +
+              '<div style="font-size:20px;font-weight:800;margin:4px 0">' + p.иконка + ' ' + p.темп + '°C</div>' +
+              '<div class="ml">' + p.описание + ' · 💨 ' + p.ветер + '</div>' +
+              '<div style="font-size:12px;margin-top:4px;font-weight:600;color:' + (isWarn ? '#fbbf24' : '#34d399') + '">' + p.риск + '</div>' +
+              '</div>';
+          }).join('') + '</div>';
+
+        // Рисуем линию маршрута прямо на карте SkyWeather
+        if (typeof map !== 'undefined' && d.geometry && d.geometry.length) {
+          if (routeLine) map.removeLayer(routeLine);
+          const latlngs = d.geometry.map(c => [c[1], c[0]]);
+          routeLine = L.polyline(latlngs, { color: '#fbbf24', weight: 4, opacity: 0.85 }).addTo(map);
+          map.fitBounds(routeLine.getBounds(), { padding: [30, 30] });
+        }
+      } catch (e) {
+        out.innerHTML = '<div style="color:#f87171;margin-top:10px">Ошибка построения маршрута</div>';
+      }
+    }
+
   </script>
 
   <style>
@@ -636,6 +672,7 @@
     }
   .radar-smooth{filter:blur(1.6px) saturate(135%);}
 .leaflet-tile-pane .leaflet-layer:nth-child(n+2){filter:blur(2px) saturate(140%) contrast(115%);}.city-pin{display:inline-flex!important;align-items:center;gap:5px;width:max-content!important;}
+.smart-strip{background:rgba(56,189,248,.1);border:1px solid rgba(56,189,248,.28);border-radius:12px;padding:10px 14px;margin:12px 0;font-size:13px;display:flex;flex-direction:column;gap:5px;color:#e2e8f0}.route-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:14px}@media(max-width:900px){.route-grid{grid-template-columns:1fr}}.rt-step{background:#0b1324;border:1px solid #1e293b;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:4px}.rt-warn{border-color:#f59e0b;background:rgba(245,158,11,.08)}
 </style>
 </head>
 <body>
@@ -700,7 +737,8 @@
           </div>
         </div>
 
-        <div class="mt">
+        {{SMART_WINDOW}}
+      <div class="mt">
           <div class="m">
             <div class="ml">💨 Ветер</div>
             <div class="mv">{{WIND}}</div>
