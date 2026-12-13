@@ -871,13 +871,6 @@ app.маршрут("/api/rv-tile", "GET", функция(з) {
         вернуть app.сырой_ответ(404, "text/plain", "tile err")
     }
 })
-        пусть resp = urllib_req.request.urlopen(req, timeout=8)
-        вернуть app.сырой_ответ(200, "image/png", resp.read())
-    } поймать e {
-        вернуть app.сырой_ответ(404, "text/plain", "tile err")
-    }
-})
-
 app.маршрут("/api/weather", "GET", функция(з) {
     пусть город = з["параметры"].получить("city", "Санкт-Петербург")
     пусть данные = получить_метеоданные(город)
