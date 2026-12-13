@@ -801,9 +801,11 @@ app.маршрут("/health", "GET", функция(з) {
     пусть env_pub = окружение("VAPID_PUBLIC")
     пусть env_priv = окружение("VAPID_PRIVATE")
     если не_ничего(env_pub) и env_pub != "" и не_ничего(env_priv) и env_priv != "" {
-        вернуть {"public": env_pub, "private": env_priv.заменить("\\n", "\n")}
+        пусть pem_txt = env_priv.заменить("\\n", "\n")
+        писать_файл("vapid_private.pem", pem_txt)
+        вернуть {"public": env_pub, "private": "vapid_private.pem"}
     }
-    если py_os.path.exists(ФАЙЛ_VAPID) {
+    если py_os.path.exists(ФАЙЛ_VAPID) и py_os.path.exists("vapid_private.pem") {
         вернуть json_разобрать(читать_файл(ФАЙЛ_VAPID))
     }
     // Генерируем пару ECDSA P-256 ключей для Web Push один раз
@@ -822,7 +824,8 @@ app.маршрут("/health", "GET", функция(з) {
         ser.PublicFormat.UncompressedPoint
     )
     пусть pub_b64 = b64_mod.urlsafe_b64encode(pub_bytes).decode("utf-8").rstrip("=")
-    пусть пара = {"public": pub_b64, "private": priv_pem}
+    писать_файл("vapid_private.pem", priv_pem)
+    пусть пара = {"public": pub_b64, "private": "vapid_private.pem"}
     писать_файл(ФАЙЛ_VAPID, json_создать(пара))
     вернуть пара
 }
@@ -862,7 +865,7 @@ app.маршрут("/api/push/test", "POST", функция(з) {
         py_wp.webpush(
             subscription_info=sub,
             data=payload,
-            vapid_private_key=v.получить("private"),
+            vapid_private_key="vapid_private.pem",
             vapid_claims={"sub": "mailto:admin@skyweather.app"}
         )
         вернуть {"ok": истина}
@@ -929,7 +932,7 @@ app.маршрут("/api/push/subscribe", "POST", функция(з) {
                         py_wp.webpush(
                             subscription_info=item.получить("sub"),
                             data=payload,
-                            vapid_private_key=v.получить("private"),
+                            vapid_private_key="vapid_private.pem",
                             vapid_claims={"sub": "mailto:admin@skyweather.app"}
                         )
                         item["last_sent"] = тс
