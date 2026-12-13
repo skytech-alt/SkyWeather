@@ -853,13 +853,29 @@ app.маршрут("/api/rv-maps", "GET", функция(з) {
 })
 
 app.маршрут("/api/rv-tile", "GET", функция(з) {
-    пусть p = з.получить("параметры").получить("p", "")
-    если p == "" { вернуть app.сырой_ответ(404, "text/plain", "not found") }
-    если КЭШ_ТАЙЛОВ.содержит_ключ(p) {
-        вернуть app.сырой_ответ(200, "image/png", КЭШ_ТАЙЛОВ.получить(p))
+    пусть пар = з.получить("параметры")
+    пусть path = пар.получить("path", "")
+    пусть z = пар.получить("z", "")
+    пусть x = пар.получить("x", "")
+    пусть y = пар.получить("y", "")
+    если path == "" или z == "" { вернуть app.сырой_ответ(404, "text/plain", "not found") }
+    пусть tail = path + "/256/" + z + "/" + x + "/" + y + "/4/1_1.png"
+    если КЭШ_ТАЙЛОВ.содержит_ключ(tail) {
+        вернуть app.сырой_ответ(200, "image/png", КЭШ_ТАЙЛОВ.получить(tail))
     }
     попробовать {
-        пусть req = urllib_req.request.Request("https://tilecache.rainviewer.com" + p, headers={"User-Agent": "Mozilla/5.0"})
+        пусть req = urllib_req.request.Request("https://tilecache.rainviewer.com" + tail, headers={"User-Agent": "Mozilla/5.0"})
+        пусть resp = urllib_req.request.urlopen(req, timeout=8)
+        пусть img = resp.read()
+        если КЭШ_ТАЙЛОВ.длина() > 500 {
+            КЭШ_ТАЙЛОВ.очистить()
+        }
+        КЭШ_ТАЙЛОВ[tail] = img
+        вернуть app.сырой_ответ(200, "image/png", img)
+    } поймать e {
+        вернуть app.сырой_ответ(404, "text/plain", "tile err")
+    }
+})
         пусть resp = urllib_req.request.urlopen(req, timeout=8)
         пусть img = resp.read()
         если КЭШ_ТАЙЛОВ.длина() > 400 {
