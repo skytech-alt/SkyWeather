@@ -886,7 +886,7 @@ app.маршрут("/api/push/test", "POST", функция(з) {
         пусть t = округлить(cur.получить("temperature_2m", 0))
         пусть payload = json_создать({"title": "SkyWeather — Серверный тест", "body": "✅ Серверный пуш работает! В г. " + город + " сейчас " + строка(t) + "°C."})
         py_wp.webpush(
-            subscription_info=sub,
+            subscription_info=py_json.loads(json_создать(sub)),
             data=payload,
             vapid_private_key="vapid_private.pem",
             vapid_claims={"sub": "mailto:skyweather.app@gmail.com"}
@@ -953,7 +953,7 @@ app.маршрут("/api/push/subscribe", "POST", функция(з) {
                     если текст != "" {
                         пусть payload = json_создать({"title": "SkyWeather — " + город, "body": текст})
                         py_wp.webpush(
-                            subscription_info=item.получить("sub"),
+                            subscription_info=py_json.loads(json_создать(item.получить("sub"))),
                             data=payload,
                             vapid_private_key="vapid_private.pem",
                             vapid_claims={"sub": "mailto:skyweather.app@gmail.com"}
