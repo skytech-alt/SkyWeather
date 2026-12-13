@@ -866,7 +866,7 @@ app.маршрут("/api/push/test", "POST", функция(з) {
             subscription_info=sub,
             data=payload,
             vapid_private_key="vapid_private.pem",
-            vapid_claims={"sub": "mailto:admin@skyweather.app"}
+            vapid_claims={"sub": "https://onrender.com"}, content_encoding="aes128gcm"
         )
         вернуть {"ok": истина}
     } поймать e {
@@ -933,7 +933,7 @@ app.маршрут("/api/push/subscribe", "POST", функция(з) {
                             subscription_info=item.получить("sub"),
                             data=payload,
                             vapid_private_key="vapid_private.pem",
-                            vapid_claims={"sub": "mailto:admin@skyweather.app"}
+                            vapid_claims={"sub": "https://onrender.com"}, content_encoding="aes128gcm"
                         )
                         item["last_sent"] = тс
                     }
