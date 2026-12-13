@@ -11,7 +11,33 @@
   <link rel="apple-touch-icon" href="/icon-192.png">
   <title>SkyWeather — {{CITY}} ({{TEMP}}°)</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js">
+    // Фоновая проверка в браузере каждые 30 минут (для Edge и устройств без внешнего Web Push)
+    async function bgBrowserCheck() {
+      const city = localStorage.getItem('sw_alert_city');
+      if (!city || !('Notification' in window) || Notification.permission !== 'granted') return;
+      const last = parseInt(localStorage.getItem('sw_bg_ts') || '0');
+      if (Date.now() - last < 10800000) return; // не чаще 1 раза в 3 часа (10800000 мс)
+      try {
+        const d = await fetch('/api/weather?city=' + encodeURIComponent(city)).then(r => r.json());
+        if (!d.ок) return;
+        const c = d.текущая, t = Math.round(c.temperature_2m), w = c.wind_speed_10m, code = c.weather_code;
+        const hr = new Date().getHours();
+        let msg = '';
+        if (code >= 71 && code <= 86) msg = '❄️ Идёт снег (' + t + '°C). Аккуратнее на дорогах!';
+        else if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) msg = '🌧 Идёт дождь (' + t + '°C). Возьмите зонт!';
+        else if (w >= 12) msg = '💨 Сильный ветер ' + w + ' м/с!';
+        else if (hr >= 8 && hr <= 9) msg = '🌅 Утренняя сводка: ' + (t > 0 ? '+' + t : t) + '°C, ветер ' + w + ' м/с.';
+        if (msg) {
+          localStorage.setItem('sw_bg_ts', String(Date.now()));
+          const reg = await navigator.serviceWorker.ready;
+          await reg.showNotification('SkyWeather — ' + city, { body: msg, icon: '/icon-192.png' });
+        }
+      } catch (e) {}
+    }
+    setInterval(bgBrowserCheck, 1800000); // проверка каждые 30 минут
+
+  </script>
 
   <style>
     * {
