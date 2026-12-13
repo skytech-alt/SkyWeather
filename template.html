@@ -835,7 +835,26 @@
     </div>
 
     <!-- ========== Сравнение городов ========== -->
-    <div class="cd">
+      <div class="cd" style="margin-top:16px" id="route-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+      <h3>🚗 Погода в дорогу (прогноз вдоль трассы по времени прибытия)</h3>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="rt-from" value="{{CITY}}" placeholder="Откуда" style="padding:8px 12px;border-radius:10px;border:1px solid #334155;background:#0f172a;color:#fff;width:150px">
+        <input id="rt-to" placeholder="Куда (напр. Москва)" style="padding:8px 12px;border-radius:10px;border:1px solid #334155;background:#0f172a;color:#fff;width:170px">
+        <select id="rt-offset" style="padding:8px 10px;border-radius:10px;border:1px solid #334155;background:#0f172a;color:#fff">
+          <option value="0">Выезд сейчас</option>
+          <option value="1">Через 1 час</option>
+          <option value="3">Через 3 часа</option>
+          <option value="6">Через 6 часов</option>
+          <option value="12">Через 12 часов</option>
+        </select>
+        <button type="button" class="bt" onclick="buildRouteWeather()">Построить маршрут</button>
+      </div>
+    </div>
+    <div id="rt-result"></div>
+  </div>
+
+<div class="cd">
       <h2>⚖️ Сравнить «{{CITY}}» с другим городом</h2>
       <div class="cmp-grid">
         <div class="cmp-box">
